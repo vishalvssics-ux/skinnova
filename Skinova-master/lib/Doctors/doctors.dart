@@ -1,248 +1,219 @@
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_skinova_/Appoinment/Appoinment.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
+import 'package:flutter_skinova_/services/api_service.dart';
 
 class Doctors extends StatefulWidget {
-  const Doctors({super.key});
+  final Map<String, dynamic>? sharedAssessment;
+
+  const Doctors({
+    super.key,
+    this.sharedAssessment,
+  });
 
   @override
   State<Doctors> createState() => _DoctorsState();
 }
 
 class _DoctorsState extends State<Doctors> {
-
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  // SAMPLE DOCTOR DETAILS
+  final TextEditingController searchController = TextEditingController();
+  List<Map<String, dynamic>> doctors = [];
+  bool isLoading = true;
+  String selectedVisitFilter = "All";
 
-  final List<Map<String, String>> doctors = [
-
-    {
-      "category": "Board-Certified Dermatologist",
-      "name": "Dr. Karthik S, MD",
-      "clinic": "City Dermatology & Laser Center",
-      "address": "420 Oakridge Medical Plaza, Suite 3B",
-      "phone": "(415) 555-0194",
-    },
-
-    {
-      "category": "Hospital Dermatology Unit",
-      "name": "Bayview Medical Clinic",
-      "clinic": "Dr. Marcus Vance - Dermoscopy & Screening",
-      "address": "880 Harbor View Ave, Building C",
-      "phone": "(415) 555-0248",
-    },
+  final List<String> visitFilters = const [
+    "All",
+    "In-Person",
+    "Video Consult",
   ];
 
-  // BOOK VISIT BUTTON
+  @override
+  void initState() {
+    super.initState();
+    _loadDoctors();
+  }
 
-  void bookVisit(String doctorName) {
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDoctors({String? query}) async {
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      final res = await ApiService.getDoctors(
+        query: query ?? searchController.text.trim(),
+        visitType:
+            selectedVisitFilter == "All" ? null : selectedVisitFilter,
+      );
+      final raw = res['doctors'];
+      if (!mounted) return;
+      setState(() {
+        doctors = raw is List
+            ? raw
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+            : [];
+        isLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    }
+  }
+
+  void openClinicWebsite(Map<String, dynamic> doctor) {
+    final name = (doctor['name'] ?? 'Clinic').toString();
+    final website = (doctor['website'] ?? '').toString().trim();
+
+    if (website.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Website link for $name is not listed.")),
+      );
+      return;
+    }
 
     showDialog(
       context: context,
-
-      builder: (context) {
-
-        return AlertDialog(
-
-          title: const Text(
-            "Book an Appointment",
-            style: TextStyle(fontSize: 16),
-          ),
-
-          content: Text(
-            "You selected $doctorName. "
-            "Appointment booking will be connected soon.",
-            style: const TextStyle(fontSize: 12),
-          ),
-
-          actions: [
-
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-              },
-
-              child: Text(
-                "Close",
-                style: TextStyle(color: primaryColor),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  // CLINIC WEBSITE BUTTON
-
-  void openClinicWebsite(String clinicName) {
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      builder: (ctx) => AlertDialog(
+        title: Text(name, style: const TextStyle(fontSize: 14)),
         content: Text(
-          "Website link for $clinicName is not configured yet.",
+          "Clinic website:\n$website",
+          style: const TextStyle(fontSize: 11),
         ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: website));
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text("Website link copied")),
+              );
+            },
+            child: Text("Copy URL", style: TextStyle(color: primaryColor)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Close"),
+          ),
+        ],
       ),
     );
   }
 
-  // DOCTOR INFORMATION CARD
-
-  Widget doctorCard(Map<String, String> doctor) {
+  Widget doctorCard(Map<String, dynamic> doctor) {
+    final category = (doctor['category'] ?? 'Dermatology').toString();
+    final name = (doctor['name'] ?? '').toString();
+    final clinic = (doctor['clinic'] ?? '').toString();
+    final address = (doctor['address'] ?? '').toString();
+    final phone = (doctor['phone'] ?? '').toString();
 
     return Container(
       width: double.infinity,
-      height: 224,
-
       margin: const EdgeInsets.only(bottom: 9),
-
       padding: const EdgeInsets.all(12),
-
       decoration: BoxDecoration(
         color: Colors.white,
-
         borderRadius: BorderRadius.circular(19),
-
-        border: Border.all(
-          color: const Color(0xFFB8A3C9),
-          width: 1,
-        ),
+        border: Border.all(color: const Color(0xFFB8A3C9), width: 1),
       ),
-
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-
         children: [
-
-          // CATEGORY
-
           Text(
-            doctor["category"]!,
-
+            category,
             style: const TextStyle(
               fontSize: 8,
               color: Color(0xFF66526B),
               fontWeight: FontWeight.w500,
             ),
           ),
-
           const SizedBox(height: 5),
-
-          // DOCTOR / CLINIC NAME
-
           Text(
-            doctor["name"]!,
-
+            name,
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: Colors.black87,
             ),
           ),
-
           const SizedBox(height: 4),
-
-          // SPECIALIZATION
-
           Text(
-            doctor["clinic"]!,
-
-            style: const TextStyle(
-              fontSize: 9,
-              color: Colors.black54,
-            ),
+            clinic,
+            style: const TextStyle(fontSize: 9, color: Colors.black54),
           ),
-
           const SizedBox(height: 12),
-
-          // ADDRESS
-
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
-
             children: [
-
               const Icon(
                 Icons.location_on_outlined,
                 size: 13,
                 color: Colors.black54,
               ),
-
               const SizedBox(width: 6),
-
               Expanded(
                 child: Text(
-                  doctor["address"]!,
-
-                  style: const TextStyle(
-                    fontSize: 9,
-                    color: Colors.black87,
-                  ),
+                  address,
+                  style: const TextStyle(fontSize: 9, color: Colors.black87),
                 ),
               ),
             ],
           ),
-
           const SizedBox(height: 5),
-
-          // PHONE NUMBER
-
           Row(
             children: [
-
-              const Icon(
-                Icons.call_outlined,
-                size: 13,
-                color: Colors.black54,
-              ),
-
+              const Icon(Icons.call_outlined, size: 13, color: Colors.black54),
               const SizedBox(width: 6),
-
               Text(
-                doctor["phone"]!,
-
-                style: const TextStyle(
-                  fontSize: 9,
-                  color: Colors.black87,
-                ),
+                phone,
+                style: const TextStyle(fontSize: 9, color: Colors.black87),
               ),
             ],
           ),
-
           const SizedBox(height: 10),
-
-          // BUTTONS
-
           Row(
             children: [
-
               Expanded(
                 child: SizedBox(
                   height: 32,
-
                   child: ElevatedButton(
                     onPressed: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context)=>Appointment()));
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => Appointment(
+                            doctor: doctor,
+                            sharedAssessment: widget.sharedAssessment,
+                          ),
+                        ),
+                      );
                     },
-
                     style: ElevatedButton.styleFrom(
                       backgroundColor: primaryColor,
                       foregroundColor: Colors.white,
                       elevation: 0,
-
                       padding: EdgeInsets.zero,
-
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
                       ),
                     ),
-
                     child: const Text(
                       "Book Visit",
-
                       style: TextStyle(
                         fontSize: 9,
                         fontWeight: FontWeight.bold,
@@ -251,38 +222,23 @@ class _DoctorsState extends State<Doctors> {
                   ),
                 ),
               ),
-
               const SizedBox(width: 8),
-
               Expanded(
                 child: SizedBox(
                   height: 32,
-
                   child: OutlinedButton(
-                    onPressed: () {
-                      openClinicWebsite(doctor["name"]!);
-                    },
-
+                    onPressed: () => openClinicWebsite(doctor),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.black87,
-
                       padding: EdgeInsets.zero,
-
-                      side: const BorderSide(
-                        color: Color(0xFFE5DDDF),
-                      ),
-
+                      side: const BorderSide(color: Color(0xFFE5DDDF)),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
                       ),
                     ),
-
                     child: const Text(
                       "Clinic Website",
-
-                      style: TextStyle(
-                        fontSize: 9,
-                      ),
+                      style: TextStyle(fontSize: 9),
                     ),
                   ),
                 ),
@@ -296,121 +252,184 @@ class _DoctorsState extends State<Doctors> {
 
   @override
   Widget build(BuildContext context) {
-
     return Scaffold(
       backgroundColor: backgroundColor,
-
       body: SafeArea(
-
         child: Column(
           children: [
-
-            // HEADER
-
             Container(
               width: double.infinity,
-
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: const BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: Color(0xFFEAE3E5),
-                  ),
-                ),
+                border: Border(bottom: BorderSide(color: Color(0xFFEAE3E5))),
               ),
-
-              child: Row(
+              child: Column(
                 children: [
-
-                  // BACK BUTTON
-
-                  InkWell(
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
-
-                    child: Container(
-                      height: 29,
-                      width: 29,
-
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-
-                        border: Border.all(
-                          color: const Color(0xFFE5DDDF),
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: () => Navigator.pop(context),
+                        child: Container(
+                          height: 29,
+                          width: 29,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFE5DDDF)),
+                          ),
+                          child: const Icon(Icons.arrow_back, size: 16),
                         ),
                       ),
-
-                      child: const Icon(
-                        Icons.arrow_back,
-                        size: 16,
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Find Doctors",
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              "Dermatologists & nearby clinics",
+                              style: TextStyle(
+                                fontSize: 8,
+                                color: Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: searchController,
+                    style: const TextStyle(fontSize: 10),
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (val) => _loadDoctors(query: val.trim()),
+                    decoration: InputDecoration(
+                      hintText: "Search dermatologist or clinic...",
+                      hintStyle: const TextStyle(
+                        fontSize: 9,
+                        color: Colors.black54,
+                      ),
+                      prefixIcon: IconButton(
+                        icon: const Icon(Icons.search, size: 16),
+                        onPressed: () =>
+                            _loadDoctors(query: searchController.text.trim()),
+                      ),
+                      suffixIcon: searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 15),
+                              onPressed: () {
+                                searchController.clear();
+                                _loadDoctors(query: '');
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: Colors.white,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: const BorderSide(color: Color(0xFFE5DDDF)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: const BorderSide(color: Color(0xFFE5DDDF)),
                       ),
                     ),
                   ),
-
-                  const SizedBox(width: 10),
-
-                  // TITLE
-
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-
-                      children: [
-
-                        Text(
-                          "Find Doctors",
-
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
+                  const SizedBox(height: 7),
+                  Row(
+                    children: visitFilters.map((vf) {
+                      final active = selectedVisitFilter == vf;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              selectedVisitFilter = vf;
+                            });
+                            _loadDoctors();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: active ? primaryColor : Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: active
+                                    ? primaryColor
+                                    : const Color(0xFFE5DDDF),
+                              ),
+                            ),
+                            child: Text(
+                              vf,
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w600,
+                                color: active ? Colors.white : Colors.black87,
+                              ),
+                            ),
                           ),
                         ),
-
-                        SizedBox(height: 2),
-
-                        Text(
-                          "Dermatologists & nearby clinics",
-
-                          style: TextStyle(
-                            fontSize: 8,
-                            color: Colors.black54,
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                    }).toList(),
                   ),
                 ],
               ),
             ),
-
-            // DOCTOR LIST
-
             Expanded(
-              child: ListView.builder(
-
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-
-                itemCount: doctors.length,
-
-                itemBuilder: (context, index) {
-
-                  return doctorCard(doctors[index]);
-                },
-              ),
+              child: isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : RefreshIndicator(
+                      color: primaryColor,
+                      onRefresh: () =>
+                          _loadDoctors(query: searchController.text.trim()),
+                      child: doctors.isEmpty
+                          ? ListView(
+                              children: const [
+                                SizedBox(height: 120),
+                                Center(
+                                  child: Text(
+                                    "No doctors found.",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              itemCount: doctors.length,
+                              itemBuilder: (context, index) {
+                                return doctorCard(doctors[index]);
+                              },
+                            ),
+                    ),
             ),
           ],
         ),
       ),
-
       bottomNavigationBar: const SkinovaBottomNavigationBar(currentIndex: 0),
     );
   }
