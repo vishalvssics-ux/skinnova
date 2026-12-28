@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_skinova_/Login/login.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
+import 'package:flutter_skinova_/providers/auth_provider.dart';
+import 'package:provider/provider.dart';
 
 class Register extends StatefulWidget {
   const Register({super.key});
@@ -21,7 +22,6 @@ class _RegisterState extends State<Register> {
   bool isPasswordVisible = false;
   bool isConfirmPasswordVisible = false;
   bool isAgreed = false;
-  bool isLoading = false;
 
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
@@ -36,56 +36,47 @@ class _RegisterState extends State<Register> {
   }
 
   Future<void> createAccount() async {
-    if (!formkey.currentState!.validate() || isLoading) return;
+    final auth = context.read<AuthProvider>();
+    if (!formkey.currentState!.validate() || auth.isLoading) return;
 
     if (!isAgreed) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Please accept the screening disclaimer"),
+          content: Text('Please accept the screening disclaimer'),
         ),
       );
       return;
     }
 
-    setState(() {
-      isLoading = true;
-    });
+    final res = await auth.register(
+      fullName: namecontroller.text,
+      email: emailcontroller.text,
+      password: passwordcontroller.text,
+      confirmPassword: confirmpasswordcontroller.text,
+      agreedToDisclaimer: isAgreed,
+    );
 
-    try {
-      await ApiService.register(
-        fullName: namecontroller.text,
-        email: emailcontroller.text,
-        password: passwordcontroller.text,
-        confirmPassword: confirmpasswordcontroller.text,
-        agreedToDisclaimer: isAgreed,
-      );
-
-      if (!mounted) return;
+    if (!mounted) return;
+    if (res != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Account created successfully!")),
+        const SnackBar(content: Text('Account created successfully!')),
       );
-
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (context) => const MainNavigation()),
         (route) => false,
       );
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } else if (auth.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(content: Text(auth.errorMessage!)),
       );
-    } finally {
-      if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
-      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
@@ -101,8 +92,8 @@ class _RegisterState extends State<Register> {
                     Row(
                       children: [
                         Container(
-                          height: 25,
-                          width: 25,
+                          height: 28,
+                          width: 28,
                           decoration: BoxDecoration(
                             color: primaryColor,
                             borderRadius: BorderRadius.circular(8),
@@ -110,44 +101,44 @@ class _RegisterState extends State<Register> {
                           child: const Icon(
                             Icons.health_and_safety,
                             color: Colors.white,
-                            size: 18,
+                            size: 20,
                           ),
                         ),
                         const SizedBox(width: 8),
                         const Text(
-                          "Skinova",
+                          'Skinova',
                           style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     const Text(
-                      "Create your account",
+                      'Create your account',
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: 21,
                         fontWeight: FontWeight.bold,
                         color: Colors.black,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     const Text(
-                      "Track skin checks over time and get personalized "
-                      "dermatologist referral guidance.",
+                      'Track skin checks over time and get personalized '
+                      'dermatologist referral guidance.',
                       style: TextStyle(
-                        fontSize: 9,
+                        fontSize: 12.5,
                         color: Colors.black54,
                         height: 1.5,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
@@ -159,65 +150,65 @@ class _RegisterState extends State<Register> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Full name",
+                          'Full name',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 6),
                         TextFormField(
                           controller: namecontroller,
-                          style: const TextStyle(fontSize: 10),
-                          decoration: inputDecoration("Maya Patel"),
+                          style: const TextStyle(fontSize: 13.5),
+                          decoration: inputDecoration('Maya Patel'),
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
-                              return "Please enter your full name";
+                              return 'Please enter your full name';
                             }
                             return null;
                           },
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         const Text(
-                          "Email address",
+                          'Email address',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 6),
                         TextFormField(
                           controller: emailcontroller,
                           keyboardType: TextInputType.emailAddress,
-                          style: const TextStyle(fontSize: 10),
-                          decoration: inputDecoration("maya.patel@example.org"),
+                          style: const TextStyle(fontSize: 13.5),
+                          decoration: inputDecoration('maya.patel@example.org'),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return "Please enter your email";
+                              return 'Please enter your email';
                             }
                             if (!RegExp(
-                              r'^[^@]+@[^@]+\.[^@]+$',
+                              r'^[^@]+@[^@]+\.[^@]+',
                             ).hasMatch(value)) {
-                              return "Enter a valid email address";
+                              return 'Enter a valid email address';
                             }
                             return null;
                           },
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         const Text(
-                          "Password",
+                          'Password',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 6),
                         TextFormField(
                           controller: passwordcontroller,
                           obscureText: !isPasswordVisible,
-                          style: const TextStyle(fontSize: 10),
+                          style: const TextStyle(fontSize: 13.5),
                           decoration:
-                              inputDecoration("Minimum 8 characters").copyWith(
+                              inputDecoration('Minimum 8 characters').copyWith(
                             suffixIcon: IconButton(
                               onPressed: () {
                                 setState(() {
@@ -228,36 +219,36 @@ class _RegisterState extends State<Register> {
                                 isPasswordVisible
                                     ? Icons.visibility
                                     : Icons.visibility_off,
-                                size: 16,
+                                size: 19,
                                 color: Colors.black54,
                               ),
                             ),
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return "Please enter your password";
+                              return 'Please enter your password';
                             }
                             if (value.length < 8) {
-                              return "Password must contain at least 8 characters";
+                              return 'Password must contain at least 8 characters';
                             }
                             return null;
                           },
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         const Text(
-                          "Confirm password",
+                          'Confirm password',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 6),
                         TextFormField(
                           controller: confirmpasswordcontroller,
                           obscureText: !isConfirmPasswordVisible,
-                          style: const TextStyle(fontSize: 10),
+                          style: const TextStyle(fontSize: 13.5),
                           decoration:
-                              inputDecoration("Re-enter password").copyWith(
+                              inputDecoration('Re-enter password').copyWith(
                             suffixIcon: IconButton(
                               onPressed: () {
                                 setState(() {
@@ -269,28 +260,28 @@ class _RegisterState extends State<Register> {
                                 isConfirmPasswordVisible
                                     ? Icons.visibility
                                     : Icons.visibility_off,
-                                size: 16,
+                                size: 19,
                                 color: Colors.black54,
                               ),
                             ),
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return "Please confirm your password";
+                              return 'Please confirm your password';
                             }
                             if (value != passwordcontroller.text) {
-                              return "Passwords do not match";
+                              return 'Passwords do not match';
                             }
                             return null;
                           },
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             SizedBox(
-                              height: 20,
-                              width: 20,
+                              height: 22,
+                              width: 22,
                               child: Checkbox(
                                 value: isAgreed,
                                 activeColor: primaryColor,
@@ -304,16 +295,16 @@ class _RegisterState extends State<Register> {
                                 },
                               ),
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 8),
                             const Expanded(
                               child: Padding(
-                                padding: EdgeInsets.only(top: 3),
+                                padding: EdgeInsets.only(top: 2),
                                 child: Text(
-                                  "I understand Skinova offers preliminary AI "
-                                  "screening support and is not a substitute "
-                                  "for a dermatologist's diagnosis.",
+                                  'I understand Skinova offers preliminary AI '
+                                  'screening support and is not a substitute '
+                                  'for a dermatologist\'s diagnosis.',
                                   style: TextStyle(
-                                    fontSize: 8,
+                                    fontSize: 11.5,
                                     color: Colors.black54,
                                     height: 1.5,
                                   ),
@@ -322,12 +313,12 @@ class _RegisterState extends State<Register> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
-                          height: 42,
+                          height: 44,
                           child: ElevatedButton(
-                            onPressed: isLoading ? null : createAccount,
+                            onPressed: auth.isLoading ? null : createAccount,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: primaryColor,
                               foregroundColor: Colors.white,
@@ -336,7 +327,7 @@ class _RegisterState extends State<Register> {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                             ),
-                            child: isLoading
+                            child: auth.isLoading
                                 ? const SizedBox(
                                     height: 18,
                                     width: 18,
@@ -346,17 +337,17 @@ class _RegisterState extends State<Register> {
                                     ),
                                   )
                                 : const Text(
-                                    "Create Account",
+                                    'Create Account',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         const Divider(color: Color(0xFFEAE3E5), height: 1),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         Center(
                           child: GestureDetector(
                             onTap: () {
@@ -374,15 +365,15 @@ class _RegisterState extends State<Register> {
                             child: RichText(
                               text: TextSpan(
                                 style: const TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 12.5,
                                   color: Colors.black54,
                                 ),
                                 children: [
                                   const TextSpan(
-                                    text: "Already have an account? ",
+                                    text: 'Already have an account? ',
                                   ),
                                   TextSpan(
-                                    text: "Sign in",
+                                    text: 'Sign in',
                                     style: TextStyle(
                                       color: primaryColor,
                                       fontWeight: FontWeight.bold,
@@ -408,10 +399,10 @@ class _RegisterState extends State<Register> {
   InputDecoration inputDecoration(String hint) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(fontSize: 9, color: Colors.black54),
+      hintStyle: const TextStyle(fontSize: 12.5, color: Colors.black54),
       filled: true,
       fillColor: const Color(0xFFF7F2F3),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(9),
         borderSide: const BorderSide(color: Color(0xFFE5DADD)),

@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_skinova_/Login/login.dart';
 import 'package:flutter_skinova_/Results/results.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
+import 'package:flutter_skinova_/providers/scan_provider.dart';
 import 'package:flutter_skinova_/services/session_manager.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 class Scan extends StatefulWidget {
   final bool showBottomNav;
@@ -21,32 +22,18 @@ class _ScanState extends State<Scan> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  final ImagePicker picker = ImagePicker();
   final TextEditingController locationController = TextEditingController(
-    text: "Left forearm",
+    text: 'Left forearm',
   );
   final TextEditingController notesController = TextEditingController();
 
-  XFile? selectedXFile;
-  Uint8List? previewBytes;
-
-  bool isCheckingQuality = false;
-  bool isAnalyzing = false;
-
-  String qualityStatus = "Ready";
-  bool qualityPassed = true;
-  String lighting = "Even";
-  String clarity = "Sharp";
-  String framing = "Centered";
-  String qualityMessage = "Ready for EfficientNet lesion screening";
-
   final List<String> commonLocations = const [
-    "Left forearm",
-    "Right forearm",
-    "Left shoulder",
-    "Upper back",
-    "Face / Neck",
-    "Lower leg",
+    'Left forearm',
+    'Right forearm',
+    'Left shoulder',
+    'Upper back',
+    'Face / Neck',
+    'Lower leg',
   ];
 
   @override
@@ -58,108 +45,34 @@ class _ScanState extends State<Scan> {
 
   Future<void> pickImage(ImageSource source) async {
     try {
-      final XFile? image = await picker.pickImage(
-        source: source,
-        imageQuality: 85,
-      );
-
-      if (image == null) return;
-      final bytes = await image.readAsBytes();
-
-      setState(() {
-        selectedXFile = image;
-        previewBytes = bytes;
-        qualityStatus = "Checking...";
-        qualityMessage = "Validating photo lighting, clarity, and framing...";
-      });
-
-      if (SessionManager.instance.isLoggedIn) {
-        await _verifyQualityWithBackend(image);
-      } else {
-        setState(() {
-          qualityStatus = "Quality Passed";
-          qualityPassed = true;
-          lighting = "Even";
-          clarity = "Sharp";
-          framing = "Centered";
-          qualityMessage =
-              "Image selected. Sign in when ready to run AI lesion screening.";
-        });
-      }
+      await context.read<ScanProvider>().pickImage(source);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Unable to select image: $e")),
+        SnackBar(content: Text('Unable to select image: $e')),
       );
     }
   }
 
-  Future<void> _verifyQualityWithBackend(XFile image) async {
-    setState(() {
-      isCheckingQuality = true;
-    });
-
-    try {
-      final res = await ApiService.checkImageQuality(image);
-      final qc = res['qualityCheck'] as Map<String, dynamic>?;
-      if (!mounted || qc == null) return;
-
-      setState(() {
-        qualityPassed = qc['passed'] != false;
-        qualityStatus = (qc['status'] ?? 'Quality Passed').toString();
-        lighting = (qc['lighting'] ?? 'Even').toString();
-        clarity = (qc['clarity'] ?? 'Sharp').toString();
-        framing = (qc['framing'] ?? 'Centered').toString();
-        qualityMessage = (qc['message'] ??
-                'Image selected. Confirm that the lesion is clearly visible.')
-            .toString();
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        qualityStatus = "Quality Passed";
-        qualityPassed = true;
-        qualityMessage =
-            "Image selected. Confirm that the lesion is clearly visible.";
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          isCheckingQuality = false;
-        });
-      }
-    }
-  }
-
-  void removeImage() {
-    setState(() {
-      selectedXFile = null;
-      previewBytes = null;
-      qualityStatus = "Ready";
-      qualityPassed = true;
-      lighting = "Even";
-      clarity = "Sharp";
-      framing = "Centered";
-      qualityMessage = "Ready for EfficientNet lesion screening";
-    });
-  }
-
   Future<void> runAnalysis() async {
-    if (selectedXFile == null) {
+    final scanProvider = context.read<ScanProvider>();
+    final session = context.read<SessionManager>();
+
+    if (scanProvider.selectedXFile == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Please capture or upload an image first."),
+          content: Text('Please capture or upload an image first.'),
         ),
       );
       return;
     }
 
-    if (!SessionManager.instance.isLoggedIn) {
+    if (!session.isLoggedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text("Please sign in to run and save AI skin analysis."),
+          content: const Text('Please sign in to run and save AI skin analysis.'),
           action: SnackBarAction(
-            label: "Sign In",
+            label: 'Sign In',
             onPressed: () {
               Navigator.push(
                 context,
@@ -172,70 +85,61 @@ class _ScanState extends State<Scan> {
       return;
     }
 
-    if (isAnalyzing) return;
+    if (scanProvider.isAnalyzing) return;
 
-    setState(() {
-      isAnalyzing = true;
-    });
+    final selectedFile = scanProvider.selectedXFile!;
+    final bytes = scanProvider.previewBytes;
 
-    try {
-      final res = await ApiService.analyzeScan(
-        imageFile: selectedXFile!,
-        location: locationController.text,
-        notes: notesController.text,
-      );
+    final assessment = await scanProvider.analyzeScan(
+      location: locationController.text,
+      notes: notesController.text,
+    );
 
-      final assessment = res['assessment'] is Map
-          ? Map<String, dynamic>.from(res['assessment'] as Map)
-          : null;
+    if (!mounted) return;
 
-      SessionManager.instance.notifyDataChanged();
-
-      if (!mounted) return;
-
+    if (assessment != null) {
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (context) => Results(
-            imageFile: kIsWeb ? null : File(selectedXFile!.path),
-            imageBytes: previewBytes,
+            imageFile: kIsWeb ? null : File(selectedFile.path),
+            imageBytes: bytes,
             assessment: assessment,
           ),
         ),
       );
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } else if (scanProvider.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(content: Text(scanProvider.errorMessage!)),
       );
-    } finally {
-      if (mounted) {
-        setState(() {
-          isAnalyzing = false;
-        });
-      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final badgeBg = !qualityPassed
-        ? const Color(0xFFF9DEDE)
-        : qualityStatus == "Quality Warning"
-            ? const Color(0xFFFCE5CD)
-            : const Color(0xFFE4F4E7);
-    final badgeFg = !qualityPassed
-        ? const Color(0xFF9B2638)
-        : qualityStatus == "Quality Warning"
-            ? const Color(0xFF8A4F12)
-            : const Color(0xFF287C43);
+    final scan = context.watch<ScanProvider>();
+
+    final badgeBg = scan.selectedXFile == null
+        ? const Color(0xFFF0EDF0)
+        : !scan.qualityPassed
+            ? const Color(0xFFF9DEDE)
+            : scan.qualityStatus == 'Quality Warning'
+                ? const Color(0xFFFCE5CD)
+                : const Color(0xFFE4F4E7);
+    final badgeFg = scan.selectedXFile == null
+        ? Colors.black54
+        : !scan.qualityPassed
+            ? const Color(0xFF9B2638)
+            : scan.qualityStatus == 'Quality Warning'
+                ? const Color(0xFF8A4F12)
+                : const Color(0xFF287C43);
 
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
         child: SingleChildScrollView(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -246,16 +150,16 @@ class _ScanState extends State<Scan> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          "Skin Analysis",
+                          'Skin Analysis',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 17.5,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         SizedBox(height: 3),
                         Text(
-                          "Capture or upload a clear lesion photo",
-                          style: TextStyle(fontSize: 8, color: Colors.black54),
+                          'Capture or upload a clear lesion photo',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                       ],
                     ),
@@ -264,34 +168,34 @@ class _ScanState extends State<Scan> {
                         showDialog(
                           context: context,
                           builder: (context) => const AlertDialog(
-                            title: Text("Image Guidelines"),
+                            title: Text('Image Guidelines'),
                             content: Text(
-                              "Capture a clear, well-lit image. "
-                              "Keep the skin area in focus and avoid "
-                              "blurred or dark photographs.",
+                              'Capture a clear, well-lit image. '
+                              'Keep the skin area in focus and avoid '
+                              'blurred or dark photographs.',
                             ),
                           ),
                         );
                       },
-                      icon: const Icon(Icons.help_outline, size: 20),
+                      icon: const Icon(Icons.help_outline, size: 22),
                     ),
                   ],
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 9),
                 Row(
                   children: [
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: () => pickImage(ImageSource.camera),
-                        icon: const Icon(Icons.camera_alt_outlined, size: 13),
+                        icon: const Icon(Icons.camera_alt_outlined, size: 17),
                         label: const Text(
-                          "Camera",
-                          style: TextStyle(fontSize: 10),
+                          'Camera',
+                          style: TextStyle(fontSize: 13),
                         ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: primaryColor,
                           foregroundColor: Colors.white,
-                          minimumSize: const Size(0, 35),
+                          minimumSize: const Size(0, 40),
                           elevation: 0,
                         ),
                       ),
@@ -300,21 +204,21 @@ class _ScanState extends State<Scan> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () => pickImage(ImageSource.gallery),
-                        icon: const Icon(Icons.photo_outlined, size: 13),
+                        icon: const Icon(Icons.photo_outlined, size: 17),
                         label: const Text(
-                          "Gallery",
-                          style: TextStyle(fontSize: 10),
+                          'Gallery',
+                          style: TextStyle(fontSize: 13),
                         ),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: primaryColor,
-                          minimumSize: const Size(0, 35),
+                          minimumSize: const Size(0, 40),
                           side: const BorderSide(color: Color(0xFFE5DDDF)),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 9),
+                const SizedBox(height: 11),
                 Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
@@ -327,13 +231,13 @@ class _ScanState extends State<Scan> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        height: 28,
+                        height: 34,
                         color: const Color(0xFFF5F5F7),
                         alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 9),
+                        padding: const EdgeInsets.only(right: 10),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 10,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
@@ -343,10 +247,10 @@ class _ScanState extends State<Scan> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (isCheckingQuality)
+                              if (scan.isCheckingQuality)
                                 SizedBox(
-                                  height: 9,
-                                  width: 9,
+                                  height: 11,
+                                  width: 11,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 1.5,
                                     color: badgeFg,
@@ -354,107 +258,112 @@ class _ScanState extends State<Scan> {
                                 )
                               else
                                 Icon(
-                                  qualityPassed
-                                      ? Icons.check_circle_outline
-                                      : Icons.error_outline,
-                                  size: 10,
+                                  scan.selectedXFile == null
+                                      ? Icons.info_outline
+                                      : scan.qualityPassed
+                                          ? Icons.check_circle_outline
+                                          : Icons.error_outline,
+                                  size: 13,
                                   color: badgeFg,
                                 ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 5),
                               Text(
-                                selectedXFile == null
-                                    ? "Quality Passed"
-                                    : qualityStatus,
-                                style: TextStyle(fontSize: 8, color: badgeFg),
+                                scan.qualityStatus,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: badgeFg,
+                                ),
                               ),
                             ],
                           ),
                         ),
                       ),
                       Container(
-                        height: 150,
+                        height: 160,
                         width: double.infinity,
                         color: const Color(0xFFE9EAED),
-                        child: previewBytes == null
+                        child: scan.previewBytes == null
                             ? const Icon(
                                 Icons.image_outlined,
                                 size: 65,
                                 color: Color(0xFFB6B9BD),
                               )
                             : Image.memory(
-                                previewBytes!,
+                                scan.previewBytes!,
                                 fit: BoxFit.contain,
                                 width: double.infinity,
                               ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              "Image quality check",
+                              'Image quality check',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 4),
                             Text(
-                              qualityMessage,
+                              scan.qualityMessage,
                               style: const TextStyle(
-                                fontSize: 8,
+                                fontSize: 12,
                                 color: Colors.black54,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 9),
                             const Divider(height: 1),
-                            const SizedBox(height: 7),
+                            const SizedBox(height: 8),
                             Row(
                               children: [
-                                qualityItem("Lighting", lighting),
+                                qualityItem('Lighting', scan.lighting),
                                 const SizedBox(width: 6),
-                                qualityItem("Clarity", clarity),
+                                qualityItem('Clarity', scan.clarity),
                                 const SizedBox(width: 6),
-                                qualityItem("Framing", framing),
+                                qualityItem('Framing', scan.framing),
                               ],
                             ),
-                            const SizedBox(height: 9),
+                            const SizedBox(height: 10),
                             Row(
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
                                     onPressed: () =>
                                         pickImage(ImageSource.camera),
-                                    icon: const Icon(Icons.refresh, size: 11),
+                                    icon: const Icon(Icons.refresh, size: 15),
                                     label: const Text(
-                                      "Retake",
-                                      style: TextStyle(fontSize: 9),
+                                      'Retake',
+                                      style: TextStyle(fontSize: 12.5),
                                     ),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: Colors.black87,
-                                      minimumSize: const Size(0, 30),
+                                      minimumSize: const Size(0, 36),
                                       side: const BorderSide(
                                         color: Color(0xFFE5DDDF),
                                       ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 7),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: removeImage,
+                                    onPressed: () =>
+                                        context.read<ScanProvider>().reset(),
                                     icon: const Icon(
                                       Icons.delete_outline,
-                                      size: 11,
+                                      size: 15,
                                     ),
                                     label: const Text(
-                                      "Remove",
-                                      style: TextStyle(fontSize: 9),
+                                      'Remove',
+                                      style: TextStyle(fontSize: 12.5),
                                     ),
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: const Color(0xFF9B2638),
-                                      minimumSize: const Size(0, 30),
+                                      minimumSize: const Size(0, 36),
                                       side: const BorderSide(
                                         color: Color(0xFFE5DDDF),
                                       ),
@@ -469,10 +378,10 @@ class _ScanState extends State<Scan> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 9),
+                const SizedBox(height: 11),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
@@ -482,16 +391,16 @@ class _ScanState extends State<Scan> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        "Body location",
+                        'Body location',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                        spacing: 7,
+                        runSpacing: 7,
                         children: commonLocations.map((loc) {
                           final selected = locationController.text == loc;
                           return GestureDetector(
@@ -502,8 +411,8 @@ class _ScanState extends State<Scan> {
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 5,
+                                horizontal: 11,
+                                vertical: 6,
                               ),
                               decoration: BoxDecoration(
                                 color: selected
@@ -514,7 +423,7 @@ class _ScanState extends State<Scan> {
                               child: Text(
                                 loc,
                                 style: TextStyle(
-                                  fontSize: 8,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   color:
                                       selected ? Colors.white : Colors.black87,
@@ -524,22 +433,22 @@ class _ScanState extends State<Scan> {
                           );
                         }).toList(),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 9),
                       TextField(
                         controller: locationController,
-                        style: const TextStyle(fontSize: 10),
+                        style: const TextStyle(fontSize: 13.5),
                         decoration: InputDecoration(
-                          hintText: "Custom area (e.g., Left shoulder)",
+                          hintText: 'Custom area (e.g., Left shoulder)',
                           hintStyle: const TextStyle(
-                            fontSize: 9,
+                            fontSize: 12.5,
                             color: Colors.black54,
                           ),
                           filled: true,
                           fillColor: const Color(0xFFF7F2F3),
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 9,
+                            horizontal: 11,
+                            vertical: 10,
                           ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(9),
@@ -558,26 +467,28 @@ class _ScanState extends State<Scan> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
-                  height: 39,
+                  height: 44,
                   child: ElevatedButton.icon(
-                    onPressed: isAnalyzing ? null : runAnalysis,
-                    icon: isAnalyzing
+                    onPressed: scan.isAnalyzing ? null : runAnalysis,
+                    icon: scan.isAnalyzing
                         ? const SizedBox(
-                            height: 14,
-                            width: 14,
+                            height: 16,
+                            width: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
                               color: Colors.white,
                             ),
                           )
-                        : const Icon(Icons.biotech, size: 14),
+                        : const Icon(Icons.biotech, size: 17),
                     label: Text(
-                      isAnalyzing ? "Analyzing Lesion..." : "Run AI Analysis",
+                      scan.isAnalyzing
+                          ? 'Analyzing Lesion...'
+                          : 'Run AI Analysis',
                       style: const TextStyle(
-                        fontSize: 10,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -591,10 +502,10 @@ class _ScanState extends State<Scan> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 11),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(11),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F2F3),
                     borderRadius: BorderRadius.circular(10),
@@ -606,16 +517,16 @@ class _ScanState extends State<Scan> {
                       Icon(
                         Icons.shield_outlined,
                         color: primaryColor,
-                        size: 13,
+                        size: 16,
                       ),
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          "Unsupported images: Blurry, dark, or "
-                          "non-skin photos are flagged automatically. "
-                          "Screening support only—not a diagnosis.",
+                          'Unsupported images: Blurry, dark, or '
+                          'non-skin photos are flagged automatically. '
+                          'Screening support only—not a diagnosis.',
                           style: TextStyle(
-                            fontSize: 8,
+                            fontSize: 11.5,
                             color: Colors.black54,
                             height: 1.5,
                           ),
@@ -638,7 +549,7 @@ class _ScanState extends State<Scan> {
   Widget qualityItem(String title, String value) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(7),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: const Color(0xFFF7F2F3),
           borderRadius: BorderRadius.circular(8),
@@ -648,13 +559,13 @@ class _ScanState extends State<Scan> {
           children: [
             Text(
               title,
-              style: const TextStyle(fontSize: 7, color: Colors.black54),
+              style: const TextStyle(fontSize: 11, color: Colors.black54),
             ),
             const SizedBox(height: 3),
             Text(
               value,
               style: const TextStyle(
-                fontSize: 8,
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF287C43),
               ),

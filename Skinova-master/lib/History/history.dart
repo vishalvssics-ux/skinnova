@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_skinova_/Comparescans/compare_scans.dart';
 import 'package:flutter_skinova_/Login/login.dart';
 import 'package:flutter_skinova_/Results/results.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
+import 'package:flutter_skinova_/providers/assessment_provider.dart';
 import 'package:flutter_skinova_/services/api_config.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
 import 'package:flutter_skinova_/services/session_manager.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
 class History extends StatefulWidget {
   final bool showBottomNav;
@@ -21,103 +22,41 @@ class _HistoryState extends State<History> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  List<Map<String, dynamic>> assessments = [];
-  final Set<String> selectedForCompare = {};
-  bool isLoading = true;
-  String activeFilter = "All";
+  bool? _lastLoggedIn;
 
   final List<String> filters = const [
-    "All",
-    "Bookmarked",
-    "High Risk",
-    "Moderate Risk",
-    "Low Risk",
+    'All',
+    'Bookmarked',
+    'High Risk',
+    'Moderate Risk',
+    'Low Risk',
   ];
 
   @override
   void initState() {
     super.initState();
-    SessionManager.instance.addListener(_onSessionChanged);
-    _loadAssessments();
-  }
-
-  @override
-  void dispose() {
-    SessionManager.instance.removeListener(_onSessionChanged);
-    super.dispose();
-  }
-
-  void _onSessionChanged() {
-    if (mounted) {
-      _loadAssessments();
-    }
-  }
-
-  Future<void> _loadAssessments() async {
-    if (!SessionManager.instance.isLoggedIn) {
-      if (!mounted) return;
-      setState(() {
-        assessments = [];
-        selectedForCompare.clear();
-        isLoading = false;
-      });
-      return;
-    }
-
-    setState(() {
-      isLoading = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lastLoggedIn = SessionManager.instance.isLoggedIn;
+      context.read<AssessmentProvider>().loadAssessments();
     });
-
-    try {
-      final res = await ApiService.getAssessments(
-        bookmarked: activeFilter == "Bookmarked" ? true : null,
-        riskLevel: (activeFilter == "High Risk" ||
-                activeFilter == "Moderate Risk" ||
-                activeFilter == "Low Risk")
-            ? activeFilter
-            : null,
-      );
-      final rawList = res['assessments'];
-      if (!mounted) return;
-      setState(() {
-        assessments = rawList is List
-            ? rawList
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList()
-            : [];
-        selectedForCompare.removeWhere(
-          (id) => !assessments.any((a) => a['_id']?.toString() == id),
-        );
-        isLoading = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isLoading = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    }
   }
 
   String _formatDate(dynamic raw) {
-    if (raw == null) return "";
+    if (raw == null) return '';
     final dt = DateTime.tryParse(raw.toString());
     if (dt == null) return raw.toString();
     return DateFormat('MMM d, yyyy').format(dt.toLocal());
   }
 
   Color _riskBg(String risk) {
-    if (risk == "Low Risk") return const Color(0xFFE2F3E5);
-    if (risk == "High Risk") return const Color(0xFFF9DEDE);
+    if (risk == 'Low Risk') return const Color(0xFFE2F3E5);
+    if (risk == 'High Risk') return const Color(0xFFF9DEDE);
     return const Color(0xFFFCE5CD);
   }
 
   Color _riskFg(String risk) {
-    if (risk == "Low Risk") return const Color(0xFF287C43);
-    if (risk == "High Risk") return const Color(0xFF9B2638);
+    if (risk == 'Low Risk') return const Color(0xFF287C43);
+    if (risk == 'High Risk') return const Color(0xFF9B2638);
     return const Color(0xFF8A4F12);
   }
 
@@ -130,48 +69,43 @@ class _HistoryState extends State<History> {
     );
   }
 
-  void deleteAssessment(int index) {
-    final item = assessments[index];
+  void deleteAssessment(Map<String, dynamic> item) {
     final id = (item['_id'] ?? '').toString();
 
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          title: const Text("Delete Assessment"),
+          title: const Text('Delete Assessment'),
           content: const Text(
-            "Are you sure you want to delete this assessment?",
+            'Are you sure you want to delete this assessment?',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text("Cancel"),
+              child: const Text('Cancel'),
             ),
             TextButton(
               onPressed: () async {
                 Navigator.pop(ctx);
                 if (id.isEmpty) return;
 
-                try {
-                  await ApiService.deleteAssessment(id);
-                  if (!mounted) return;
-                  setState(() {
-                    assessments.removeAt(index);
-                    selectedForCompare.remove(id);
-                  });
-                  SessionManager.instance.notifyDataChanged();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Assessment deleted")),
-                  );
-                } on ApiException catch (e) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(e.message)),
-                  );
-                }
+                final provider = context.read<AssessmentProvider>();
+                final ok = await provider.deleteAssessment(id);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? 'Assessment deleted'
+                          : (provider.errorMessage ??
+                              'Failed to delete assessment'),
+                    ),
+                  ),
+                );
               },
               child: const Text(
-                "Delete",
+                'Delete',
                 style: TextStyle(color: Colors.red),
               ),
             ),
@@ -181,12 +115,12 @@ class _HistoryState extends State<History> {
     );
   }
 
-  void _openCompare() {
-    if (assessments.length < 2) {
+  void _openCompare(AssessmentProvider provider) {
+    if (provider.assessments.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            "Save at least 2 skin assessments to compare scans over time.",
+            'Save at least 2 skin assessments to compare scans over time.',
           ),
         ),
       );
@@ -196,8 +130,8 @@ class _HistoryState extends State<History> {
     String? previousId;
     String? currentId;
 
-    if (selectedForCompare.length == 2) {
-      final ids = selectedForCompare.toList();
+    if (provider.selectedForCompare.length == 2) {
+      final ids = provider.selectedForCompare.toList();
       previousId = ids[0];
       currentId = ids[1];
     }
@@ -213,24 +147,11 @@ class _HistoryState extends State<History> {
     );
   }
 
-  void _toggleCompareSelection(String id) {
-    setState(() {
-      if (selectedForCompare.contains(id)) {
-        selectedForCompare.remove(id);
-      } else {
-        if (selectedForCompare.length >= 2) {
-          selectedForCompare.remove(selectedForCompare.first);
-        }
-        selectedForCompare.add(id);
-      }
-    });
-  }
-
   Widget riskBadge(String risk) {
     final bg = _riskBg(risk);
     final fg = _riskFg(risk);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(15),
@@ -239,19 +160,19 @@ class _HistoryState extends State<History> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            risk == "Low Risk"
+            risk == 'Low Risk'
                 ? Icons.check_circle_outline
-                : risk == "High Risk"
+                : risk == 'High Risk'
                     ? Icons.priority_high
                     : Icons.access_time,
             color: fg,
-            size: 10,
+            size: 13,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 5),
           Text(
             risk,
             style: TextStyle(
-              fontSize: 8,
+              fontSize: 11.5,
               color: fg,
               fontWeight: FontWeight.bold,
             ),
@@ -261,25 +182,28 @@ class _HistoryState extends State<History> {
     );
   }
 
-  Widget assessmentCard(int index) {
-    final item = assessments[index];
+  Widget assessmentCard(
+    Map<String, dynamic> item,
+    AssessmentProvider provider,
+  ) {
     final id = (item['_id'] ?? '').toString();
     final risk = (item['riskLevel'] ?? 'Low Risk').toString();
     final title = (item['title'] ?? 'Skin Assessment').toString();
     final location = (item['location'] ?? 'Unspecified area').toString();
-    final confidence = (item['confidenceScore'] ?? 80).toString();
+    final confidence = (item['confidenceScore'] ?? '--').toString();
     final date = _formatDate(item['assessedAt'] ?? item['createdAt']);
     final imageUrl = ApiConfig.resolveImageUrl(
       item['originalImageUrl']?.toString(),
     );
-    final isSelected = selectedForCompare.contains(id);
+    final isSelected = provider.selectedForCompare.contains(id);
 
     return GestureDetector(
-      onLongPress: id.isEmpty ? null : () => _toggleCompareSelection(id),
+      onLongPress:
+          id.isEmpty ? null : () => provider.toggleCompareSelection(id),
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(17),
@@ -294,8 +218,8 @@ class _HistoryState extends State<History> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  height: 46,
-                  width: 43,
+                  height: 52,
+                  width: 48,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: const Color(0xFFF0E6DE),
@@ -308,16 +232,16 @@ class _HistoryState extends State<History> {
                           errorBuilder: (_, _, _) => const Icon(
                             Icons.image_outlined,
                             color: Color(0xFF9D8A7B),
-                            size: 22,
+                            size: 24,
                           ),
                         )
                       : const Icon(
                           Icons.image_outlined,
                           color: Color(0xFF9D8A7B),
-                          size: 22,
+                          size: 24,
                         ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,24 +250,24 @@ class _HistoryState extends State<History> {
                         children: [
                           riskBadge(risk),
                           if (item['isBookmarked'] == true) ...[
-                            const SizedBox(width: 5),
-                            Icon(Icons.bookmark, size: 12, color: primaryColor),
+                            const SizedBox(width: 6),
+                            Icon(Icons.bookmark, size: 15, color: primaryColor),
                           ],
                         ],
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       Text(
                         title,
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "$date  •  $confidence% confidence",
+                        '$date  •  $confidence% confidence',
                         style: const TextStyle(
-                          fontSize: 8,
+                          fontSize: 12,
                           color: Colors.black87,
                         ),
                       ),
@@ -353,22 +277,22 @@ class _HistoryState extends State<History> {
                 Column(
                   children: [
                     InkWell(
-                      onTap: () => deleteAssessment(index),
+                      onTap: () => deleteAssessment(item),
                       child: const Icon(
                         Icons.delete_outline,
-                        size: 16,
+                        size: 19,
                         color: Colors.black87,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     if (id.isNotEmpty)
                       InkWell(
-                        onTap: () => _toggleCompareSelection(id),
+                        onTap: () => provider.toggleCompareSelection(id),
                         child: Icon(
                           isSelected
                               ? Icons.check_circle
                               : Icons.radio_button_unchecked,
-                          size: 15,
+                          size: 18,
                           color: isSelected ? primaryColor : Colors.black38,
                         ),
                       ),
@@ -376,22 +300,22 @@ class _HistoryState extends State<History> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 9),
             const Divider(height: 1, color: Color(0xFFEAE3E5)),
-            const SizedBox(height: 7),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   location,
-                  style: const TextStyle(fontSize: 8, color: Colors.black54),
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
                 GestureDetector(
                   onTap: () => _openAssessmentResults(item),
                   child: Text(
-                    "View Details",
+                    'View Details',
                     style: TextStyle(
-                      fontSize: 8,
+                      fontSize: 12,
                       color: primaryColor,
                       fontWeight: FontWeight.bold,
                     ),
@@ -407,13 +331,24 @@ class _HistoryState extends State<History> {
 
   @override
   Widget build(BuildContext context) {
-    final loggedIn = SessionManager.instance.isLoggedIn;
+    final session = context.watch<SessionManager>();
+    final provider = context.watch<AssessmentProvider>();
+    final loggedIn = session.isLoggedIn;
+
+    if (_lastLoggedIn != null && _lastLoggedIn != loggedIn) {
+      _lastLoggedIn = loggedIn;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.read<AssessmentProvider>().loadAssessments();
+        }
+      });
+    }
 
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -424,35 +359,35 @@ class _HistoryState extends State<History> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        "History",
+                        'History',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        selectedForCompare.isNotEmpty
-                            ? "${selectedForCompare.length}/2 selected for comparison"
-                            : "${assessments.length} saved skin assessments",
+                        provider.selectedForCompare.isNotEmpty
+                            ? '${provider.selectedForCompare.length}/2 selected for comparison'
+                            : '${provider.assessments.length} saved skin assessments',
                         style: const TextStyle(
-                          fontSize: 8,
+                          fontSize: 12,
                           color: Colors.black54,
                         ),
                       ),
                     ],
                   ),
                   OutlinedButton.icon(
-                    onPressed: _openCompare,
-                    icon: const Icon(Icons.compare, size: 13),
+                    onPressed: () => _openCompare(provider),
+                    icon: const Icon(Icons.compare, size: 15),
                     label: Text(
-                      selectedForCompare.length == 2
-                          ? "Compare (2)"
-                          : "Compare",
-                      style: const TextStyle(fontSize: 9),
+                      provider.selectedForCompare.length == 2
+                          ? 'Compare (2)'
+                          : 'Compare',
+                      style: const TextStyle(fontSize: 12.5),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.black87,
-                      minimumSize: const Size(0, 30),
+                      minimumSize: const Size(0, 34),
                       side: const BorderSide(color: Color(0xFFE5DDDF)),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
@@ -461,30 +396,27 @@ class _HistoryState extends State<History> {
                   ),
                 ],
               ),
-              const Divider(height: 14, color: Color(0xFFEAE3E5)),
+              const Divider(height: 16, color: Color(0xFFEAE3E5)),
               if (loggedIn)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: SizedBox(
-                    height: 26,
+                    height: 32,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: filters.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      separatorBuilder: (_, _) => const SizedBox(width: 7),
                       itemBuilder: (_, idx) {
                         final label = filters[idx];
-                        final selected = activeFilter == label;
+                        final selected = provider.activeFilter == label;
                         return GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              activeFilter = label;
-                            });
-                            _loadAssessments();
-                          },
+                          onTap: () => context
+                              .read<AssessmentProvider>()
+                              .loadAssessments(filter: label),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+                              horizontal: 12,
+                              vertical: 5,
                             ),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
@@ -499,7 +431,7 @@ class _HistoryState extends State<History> {
                             child: Text(
                               label,
                               style: TextStyle(
-                                fontSize: 8.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: selected ? Colors.white : Colors.black87,
                               ),
@@ -517,13 +449,14 @@ class _HistoryState extends State<History> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Text(
-                              "Sign in to view and compare your saved skin scans.",
+                              'Sign in to view and compare your saved skin scans.',
+                              textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 13.5,
                                 color: Colors.black54,
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: primaryColor,
@@ -538,29 +471,33 @@ class _HistoryState extends State<History> {
                                 );
                               },
                               child: const Text(
-                                "Sign In",
-                                style: TextStyle(fontSize: 10),
+                                'Sign In',
+                                style: TextStyle(fontSize: 13),
                               ),
                             ),
                           ],
                         ),
                       )
-                    : isLoading
+                    : provider.isLoading
                         ? const Center(
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : RefreshIndicator(
                             color: primaryColor,
-                            onRefresh: _loadAssessments,
-                            child: assessments.isEmpty
+                            onRefresh: () => context
+                                .read<AssessmentProvider>()
+                                .loadAssessments(),
+                            child: provider.assessments.isEmpty
                                 ? ListView(
-                                    children: const [
-                                      SizedBox(height: 140),
+                                    children: [
+                                      const SizedBox(height: 140),
                                       Center(
                                         child: Text(
-                                          "No saved assessments yet.",
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          provider.errorMessage ??
+                                              'No saved assessments yet.',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
                                             color: Colors.black54,
                                           ),
                                         ),
@@ -568,9 +505,12 @@ class _HistoryState extends State<History> {
                                     ],
                                   )
                                 : ListView.builder(
-                                    itemCount: assessments.length,
+                                    itemCount: provider.assessments.length,
                                     itemBuilder: (context, index) {
-                                      return assessmentCard(index);
+                                      return assessmentCard(
+                                        provider.assessments[index],
+                                        provider,
+                                      );
                                     },
                                   ),
                           ),

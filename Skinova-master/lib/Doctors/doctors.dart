@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_skinova_/Appoinment/Appoinment.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
+import 'package:flutter_skinova_/providers/doctor_provider.dart';
+import 'package:provider/provider.dart';
 
 class Doctors extends StatefulWidget {
   final Map<String, dynamic>? sharedAssessment;
@@ -21,20 +22,19 @@ class _DoctorsState extends State<Doctors> {
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
   final TextEditingController searchController = TextEditingController();
-  List<Map<String, dynamic>> doctors = [];
-  bool isLoading = true;
-  String selectedVisitFilter = "All";
 
   final List<String> visitFilters = const [
-    "All",
-    "In-Person",
-    "Video Consult",
+    'All',
+    'In-Person',
+    'Video Consult',
   ];
 
   @override
   void initState() {
     super.initState();
-    _loadDoctors();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<DoctorProvider>().loadDoctors();
+    });
   }
 
   @override
@@ -43,37 +43,11 @@ class _DoctorsState extends State<Doctors> {
     super.dispose();
   }
 
-  Future<void> _loadDoctors({String? query}) async {
-    setState(() {
-      isLoading = true;
-    });
-
-    try {
-      final res = await ApiService.getDoctors(
-        query: query ?? searchController.text.trim(),
-        visitType:
-            selectedVisitFilter == "All" ? null : selectedVisitFilter,
-      );
-      final raw = res['doctors'];
-      if (!mounted) return;
-      setState(() {
-        doctors = raw is List
-            ? raw
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList()
-            : [];
-        isLoading = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isLoading = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    }
+  Future<void> _loadDoctors({String? query, String? visitFilter}) async {
+    await context.read<DoctorProvider>().loadDoctors(
+          query: query ?? searchController.text.trim(),
+          visitFilter: visitFilter,
+        );
   }
 
   void openClinicWebsite(Map<String, dynamic> doctor) {
@@ -82,7 +56,7 @@ class _DoctorsState extends State<Doctors> {
 
     if (website.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Website link for $name is not listed.")),
+        SnackBar(content: Text('Website link for $name is not listed.')),
       );
       return;
     }
@@ -90,10 +64,10 @@ class _DoctorsState extends State<Doctors> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(name, style: const TextStyle(fontSize: 14)),
+        title: Text(name, style: const TextStyle(fontSize: 16)),
         content: Text(
-          "Clinic website:\n$website",
-          style: const TextStyle(fontSize: 11),
+          'Clinic website:\n$website',
+          style: const TextStyle(fontSize: 13.5),
         ),
         actions: [
           TextButton(
@@ -101,14 +75,14 @@ class _DoctorsState extends State<Doctors> {
               Clipboard.setData(ClipboardData(text: website));
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("Website link copied")),
+                const SnackBar(content: Text('Website link copied')),
               );
             },
-            child: Text("Copy URL", style: TextStyle(color: primaryColor)),
+            child: Text('Copy URL', style: TextStyle(color: primaryColor)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Close"),
+            child: const Text('Close'),
           ),
         ],
       ),
@@ -124,8 +98,8 @@ class _DoctorsState extends State<Doctors> {
 
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 9),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(19),
@@ -137,7 +111,7 @@ class _DoctorsState extends State<Doctors> {
           Text(
             category,
             style: const TextStyle(
-              fontSize: 8,
+              fontSize: 12,
               color: Color(0xFF66526B),
               fontWeight: FontWeight.w500,
             ),
@@ -146,7 +120,7 @@ class _DoctorsState extends State<Doctors> {
           Text(
             name,
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: 15.5,
               fontWeight: FontWeight.w600,
               color: Colors.black87,
             ),
@@ -154,7 +128,7 @@ class _DoctorsState extends State<Doctors> {
           const SizedBox(height: 4),
           Text(
             clinic,
-            style: const TextStyle(fontSize: 9, color: Colors.black54),
+            style: const TextStyle(fontSize: 12.5, color: Colors.black54),
           ),
           const SizedBox(height: 12),
           Row(
@@ -162,14 +136,14 @@ class _DoctorsState extends State<Doctors> {
             children: [
               const Icon(
                 Icons.location_on_outlined,
-                size: 13,
+                size: 16,
                 color: Colors.black54,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   address,
-                  style: const TextStyle(fontSize: 9, color: Colors.black87),
+                  style: const TextStyle(fontSize: 12.5, color: Colors.black87),
                 ),
               ),
             ],
@@ -177,20 +151,20 @@ class _DoctorsState extends State<Doctors> {
           const SizedBox(height: 5),
           Row(
             children: [
-              const Icon(Icons.call_outlined, size: 13, color: Colors.black54),
+              const Icon(Icons.call_outlined, size: 16, color: Colors.black54),
               const SizedBox(width: 6),
               Text(
                 phone,
-                style: const TextStyle(fontSize: 9, color: Colors.black87),
+                style: const TextStyle(fontSize: 12.5, color: Colors.black87),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: SizedBox(
-                  height: 32,
+                  height: 36,
                   child: ElevatedButton(
                     onPressed: () {
                       Navigator.push(
@@ -213,9 +187,9 @@ class _DoctorsState extends State<Doctors> {
                       ),
                     ),
                     child: const Text(
-                      "Book Visit",
+                      'Book Visit',
                       style: TextStyle(
-                        fontSize: 9,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -225,7 +199,7 @@ class _DoctorsState extends State<Doctors> {
               const SizedBox(width: 8),
               Expanded(
                 child: SizedBox(
-                  height: 32,
+                  height: 36,
                   child: OutlinedButton(
                     onPressed: () => openClinicWebsite(doctor),
                     style: OutlinedButton.styleFrom(
@@ -237,8 +211,8 @@ class _DoctorsState extends State<Doctors> {
                       ),
                     ),
                     child: const Text(
-                      "Clinic Website",
-                      style: TextStyle(fontSize: 9),
+                      'Clinic Website',
+                      style: TextStyle(fontSize: 12.5),
                     ),
                   ),
                 ),
@@ -252,6 +226,8 @@ class _DoctorsState extends State<Doctors> {
 
   @override
   Widget build(BuildContext context) {
+    final doctorProvider = context.watch<DoctorProvider>();
+
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
@@ -270,14 +246,14 @@ class _DoctorsState extends State<Doctors> {
                       InkWell(
                         onTap: () => Navigator.pop(context),
                         child: Container(
-                          height: 29,
-                          width: 29,
+                          height: 32,
+                          width: 32,
                           decoration: BoxDecoration(
                             color: Colors.white,
                             shape: BoxShape.circle,
                             border: Border.all(color: const Color(0xFFE5DDDF)),
                           ),
-                          child: const Icon(Icons.arrow_back, size: 16),
+                          child: const Icon(Icons.arrow_back, size: 17),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -286,17 +262,17 @@ class _DoctorsState extends State<Doctors> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              "Find Doctors",
+                              'Find Doctors',
                               style: TextStyle(
-                                fontSize: 14,
+                                fontSize: 17,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             SizedBox(height: 2),
                             Text(
-                              "Dermatologists & nearby clinics",
+                              'Dermatologists & nearby clinics',
                               style: TextStyle(
-                                fontSize: 8,
+                                fontSize: 12,
                                 color: Colors.black54,
                               ),
                             ),
@@ -305,26 +281,26 @@ class _DoctorsState extends State<Doctors> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: searchController,
-                    style: const TextStyle(fontSize: 10),
+                    style: const TextStyle(fontSize: 13.5),
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (val) => _loadDoctors(query: val.trim()),
                     decoration: InputDecoration(
-                      hintText: "Search dermatologist or clinic...",
+                      hintText: 'Search dermatologist or clinic...',
                       hintStyle: const TextStyle(
-                        fontSize: 9,
+                        fontSize: 12.5,
                         color: Colors.black54,
                       ),
                       prefixIcon: IconButton(
-                        icon: const Icon(Icons.search, size: 16),
+                        icon: const Icon(Icons.search, size: 18),
                         onPressed: () =>
                             _loadDoctors(query: searchController.text.trim()),
                       ),
                       suffixIcon: searchController.text.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.clear, size: 15),
+                              icon: const Icon(Icons.clear, size: 17),
                               onPressed: () {
                                 searchController.clear();
                                 _loadDoctors(query: '');
@@ -335,8 +311,8 @@ class _DoctorsState extends State<Doctors> {
                       fillColor: Colors.white,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                        horizontal: 12,
+                        vertical: 10,
                       ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(18),
@@ -348,23 +324,18 @@ class _DoctorsState extends State<Doctors> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 7),
+                  const SizedBox(height: 8),
                   Row(
                     children: visitFilters.map((vf) {
-                      final active = selectedVisitFilter == vf;
+                      final active = doctorProvider.selectedVisitFilter == vf;
                       return Padding(
-                        padding: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.only(right: 8),
                         child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              selectedVisitFilter = vf;
-                            });
-                            _loadDoctors();
-                          },
+                          onTap: () => _loadDoctors(visitFilter: vf),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+                              horizontal: 12,
+                              vertical: 5,
                             ),
                             decoration: BoxDecoration(
                               color: active ? primaryColor : Colors.white,
@@ -378,7 +349,7 @@ class _DoctorsState extends State<Doctors> {
                             child: Text(
                               vf,
                               style: TextStyle(
-                                fontSize: 8.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: active ? Colors.white : Colors.black87,
                               ),
@@ -392,7 +363,7 @@ class _DoctorsState extends State<Doctors> {
               ),
             ),
             Expanded(
-              child: isLoading
+              child: doctorProvider.isLoading
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
@@ -400,31 +371,53 @@ class _DoctorsState extends State<Doctors> {
                       color: primaryColor,
                       onRefresh: () =>
                           _loadDoctors(query: searchController.text.trim()),
-                      child: doctors.isEmpty
+                      child: doctorProvider.errorMessage != null &&
+                              doctorProvider.doctors.isEmpty
                           ? ListView(
-                              children: const [
-                                SizedBox(height: 120),
-                                Center(
+                              children: [
+                                const SizedBox(height: 100),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                  ),
                                   child: Text(
-                                    "No doctors found.",
-                                    style: TextStyle(
-                                      fontSize: 11,
+                                    doctorProvider.errorMessage!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
                                       color: Colors.black54,
                                     ),
                                   ),
                                 ),
                               ],
                             )
-                          : ListView.builder(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              itemCount: doctors.length,
-                              itemBuilder: (context, index) {
-                                return doctorCard(doctors[index]);
-                              },
-                            ),
+                          : doctorProvider.doctors.isEmpty
+                              ? ListView(
+                                  children: const [
+                                    SizedBox(height: 120),
+                                    Center(
+                                      child: Text(
+                                        'No doctors found.',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          color: Colors.black54,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : ListView.builder(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  itemCount: doctorProvider.doctors.length,
+                                  itemBuilder: (context, index) {
+                                    return doctorCard(
+                                      doctorProvider.doctors[index],
+                                    );
+                                  },
+                                ),
                     ),
             ),
           ],

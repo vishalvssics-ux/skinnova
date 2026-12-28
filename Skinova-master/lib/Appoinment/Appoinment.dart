@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_skinova_/Login/login.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
+import 'package:flutter_skinova_/providers/appointment_provider.dart';
 import 'package:flutter_skinova_/services/session_manager.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
 class Appointment extends StatefulWidget {
   final Map<String, dynamic>? doctor;
@@ -23,26 +24,17 @@ class _AppointmentState extends State<Appointment> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  Map<String, dynamic>? activeDoctor;
-  Map<String, dynamic>? activeAssessment;
-
-  int selectedVisit = 0;
-  int selectedDate = 0;
-  int selectedTime = 0;
-  bool shareReport = true;
   final TextEditingController notesController = TextEditingController();
-
-  bool isInitializing = true;
-  bool isLoadingSlots = false;
-  bool isSubmitting = false;
-
-  List<Map<String, String>> dates = [];
-  List<Map<String, dynamic>> slots = [];
 
   @override
   void initState() {
     super.initState();
-    _initAppointmentScreen();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AppointmentProvider>().initAppointment(
+            doctor: widget.doctor,
+            sharedAssessment: widget.sharedAssessment,
+          );
+    });
   }
 
   @override
@@ -51,136 +43,13 @@ class _AppointmentState extends State<Appointment> {
     super.dispose();
   }
 
-  Future<void> _initAppointmentScreen() async {
-    activeDoctor = widget.doctor != null
-        ? Map<String, dynamic>.from(widget.doctor!)
-        : null;
-    activeAssessment = widget.sharedAssessment != null
-        ? Map<String, dynamic>.from(widget.sharedAssessment!)
-        : null;
-
-    try {
-      if (activeDoctor == null) {
-        final docRes = await ApiService.getDoctors();
-        final list = docRes['doctors'];
-        if (list is List && list.isNotEmpty && list.first is Map) {
-          activeDoctor = Map<String, dynamic>.from(list.first as Map);
-        }
-      }
-
-      if (activeAssessment == null && SessionManager.instance.isLoggedIn) {
-        final recentRes = await ApiService.getRecentAssessment();
-        if (recentRes['assessment'] is Map) {
-          activeAssessment = Map<String, dynamic>.from(
-            recentRes['assessment'] as Map,
-          );
-        }
-      }
-    } catch (_) {
-      // Handled gracefully with UI fallbacks
-    }
-
-    _generateUpcomingDates();
-
-    if (!mounted) return;
-    setState(() {
-      shareReport = activeAssessment != null;
-      isInitializing = false;
-    });
-
-    await _loadSlotsForSelectedDate();
-  }
-
-  void _generateUpcomingDates() {
-    final availableDaysRaw = activeDoctor?['availableDays'];
-    final Set<String> allowedDays = availableDaysRaw is List
-        ? availableDaysRaw.map((e) => e.toString()).toSet()
-        : {'Mon', 'Tue', 'Wed', 'Thu', 'Fri'};
-
-    final generated = <Map<String, String>>[];
-    DateTime cursor = DateTime.now().add(const Duration(days: 1));
-    int safety = 0;
-
-    while (generated.length < 4 && safety < 21) {
-      final dayShort = DateFormat('EEE').format(cursor);
-      if (allowedDays.isEmpty || allowedDays.contains(dayShort)) {
-        generated.add({
-          'day': dayShort,
-          'date': DateFormat('MMM d').format(cursor),
-          'iso': DateFormat('yyyy-MM-dd').format(cursor),
-        });
-      }
-      cursor = cursor.add(const Duration(days: 1));
-      safety++;
-    }
-
-    dates = generated;
-    selectedDate = 0;
-  }
-
-  Future<void> _loadSlotsForSelectedDate() async {
-    final docId = (activeDoctor?['_id'] ?? '').toString();
-    if (docId.isEmpty || dates.isEmpty) {
-      setState(() {
-        slots = [
-          {'timeSlot': '09:30 AM', 'isAvailable': true},
-          {'timeSlot': '11:15 AM', 'isAvailable': true},
-          {'timeSlot': '02:00 PM', 'isAvailable': true},
-          {'timeSlot': '04:15 PM', 'isAvailable': true},
-        ];
-      });
-      return;
-    }
-
-    setState(() {
-      isLoadingSlots = true;
-    });
-
-    try {
-      final res = await ApiService.getDoctorSlots(
-        docId,
-        dates[selectedDate]['iso']!,
-      );
-      final rawSlots = res['slots'];
-      if (!mounted) return;
-
-      final parsed = rawSlots is List
-          ? rawSlots
-              .whereType<Map>()
-              .map((s) => Map<String, dynamic>.from(s))
-              .toList()
-          : <Map<String, dynamic>>[];
-
-      int firstAvailable = parsed.indexWhere((s) => s['isAvailable'] != false);
-      if (firstAvailable < 0) firstAvailable = 0;
-
-      setState(() {
-        slots = parsed;
-        selectedTime = firstAvailable;
-        isLoadingSlots = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        slots = [
-          {'timeSlot': '09:30 AM', 'isAvailable': true},
-          {'timeSlot': '11:15 AM', 'isAvailable': true},
-          {'timeSlot': '02:00 PM', 'isAvailable': true},
-          {'timeSlot': '04:15 PM', 'isAvailable': true},
-        ];
-        selectedTime = 0;
-        isLoadingSlots = false;
-      });
-    }
-  }
-
   Widget sectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         title,
         style: const TextStyle(
-          fontSize: 11,
+          fontSize: 14,
           fontWeight: FontWeight.w600,
           color: Colors.black87,
         ),
@@ -188,18 +57,14 @@ class _AppointmentState extends State<Appointment> {
     );
   }
 
-  Widget doctorCard() {
-    final category =
-        (activeDoctor?['category'] ?? 'Board-Certified Dermatologist')
-            .toString();
-    final name = (activeDoctor?['name'] ?? 'Dr. Karthik S, MD').toString();
-    final address =
-        (activeDoctor?['address'] ?? '420 Oakridge Medical Plaza, Suite 3B')
-            .toString();
+  Widget doctorCard(Map<String, dynamic>? activeDoctor) {
+    final category = (activeDoctor?['category'] ?? 'Dermatology').toString();
+    final name = (activeDoctor?['name'] ?? 'Select Dermatologist').toString();
+    final address = (activeDoctor?['address'] ?? '').toString();
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(17),
@@ -214,7 +79,7 @@ class _AppointmentState extends State<Appointment> {
                 Text(
                   category,
                   style: const TextStyle(
-                    fontSize: 8,
+                    fontSize: 12,
                     color: Color(0xFF66526B),
                   ),
                 ),
@@ -222,21 +87,23 @@ class _AppointmentState extends State<Appointment> {
                 Text(
                   name,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 15.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  address,
-                  style: const TextStyle(fontSize: 8, color: Colors.black54),
-                ),
+                if (address.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    address,
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ],
               ],
             ),
           ),
           Container(
-            height: 35,
-            width: 35,
+            height: 40,
+            width: 40,
             decoration: BoxDecoration(
               color: const Color(0xFFF4E3E8),
               borderRadius: BorderRadius.circular(10),
@@ -244,7 +111,7 @@ class _AppointmentState extends State<Appointment> {
             child: Icon(
               Icons.medical_services_outlined,
               color: primaryColor,
-              size: 18,
+              size: 20,
             ),
           ),
         ],
@@ -253,23 +120,20 @@ class _AppointmentState extends State<Appointment> {
   }
 
   Widget visitTypeCard({
+    required AppointmentProvider provider,
     required int index,
     required IconData icon,
     required String title,
     required String subtitle,
   }) {
-    final bool isSelected = selectedVisit == index;
+    final bool isSelected = provider.selectedVisit == index;
 
     return Expanded(
       child: GestureDetector(
-        onTap: () {
-          setState(() {
-            selectedVisit = index;
-          });
-        },
+        onTap: () => provider.setSelectedVisit(index),
         child: Container(
-          height: 65,
-          padding: const EdgeInsets.all(9),
+          constraints: const BoxConstraints(minHeight: 82),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
           decoration: BoxDecoration(
             color: isSelected ? primaryColor : Colors.white,
             borderRadius: BorderRadius.circular(13),
@@ -278,18 +142,21 @@ class _AppointmentState extends State<Appointment> {
             ),
           ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 icon,
-                size: 14,
+                size: 18,
                 color: isSelected ? Colors.white : Colors.black87,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               Text(
                 title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   color: isSelected ? Colors.white : Colors.black87,
                 ),
@@ -297,8 +164,10 @@ class _AppointmentState extends State<Appointment> {
               const SizedBox(height: 2),
               Text(
                 subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 8,
+                  fontSize: 11.5,
                   color: isSelected ? Colors.white70 : Colors.black54,
                 ),
               ),
@@ -309,19 +178,15 @@ class _AppointmentState extends State<Appointment> {
     );
   }
 
-  Widget dateCard(int index) {
-    final bool isSelected = selectedDate == index;
+  Widget dateCard(AppointmentProvider provider, int index) {
+    final bool isSelected = provider.selectedDate == index;
 
     return Expanded(
       child: GestureDetector(
-        onTap: () {
-          setState(() {
-            selectedDate = index;
-          });
-          _loadSlotsForSelectedDate();
-        },
+        onTap: () => provider.selectDate(index),
         child: Container(
-          height: 42,
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
           decoration: BoxDecoration(
             color: isSelected ? primaryColor : Colors.white,
             borderRadius: BorderRadius.circular(12),
@@ -333,17 +198,17 @@ class _AppointmentState extends State<Appointment> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                dates[index]["day"]!,
+                provider.dates[index]['day']!,
                 style: TextStyle(
-                  fontSize: 8,
+                  fontSize: 11.5,
                   color: isSelected ? Colors.white : Colors.black54,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                dates[index]["date"]!,
+                provider.dates[index]['date']!,
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   color: isSelected ? Colors.white : Colors.black87,
                 ),
@@ -355,23 +220,18 @@ class _AppointmentState extends State<Appointment> {
     );
   }
 
-  Widget timeCard(int index) {
-    final slot = slots[index];
+  Widget timeCard(AppointmentProvider provider, int index) {
+    final slot = provider.slots[index];
     final label = (slot['timeSlot'] ?? '').toString();
     final available = slot['isAvailable'] != false;
-    final bool isSelected = selectedTime == index && available;
+    final bool isSelected = provider.selectedTime == index && available;
 
     return Expanded(
       child: GestureDetector(
-        onTap: !available
-            ? null
-            : () {
-                setState(() {
-                  selectedTime = index;
-                });
-              },
+        onTap: !available ? null : () => provider.setSelectedTime(index),
         child: Container(
-          height: 32,
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: !available
@@ -387,9 +247,9 @@ class _AppointmentState extends State<Appointment> {
             ),
           ),
           child: Text(
-            available ? label : "$label (Booked)",
+            available ? label : '$label (Booked)',
             style: TextStyle(
-              fontSize: 8.5,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
               color: available ? Colors.black87 : Colors.black38,
             ),
@@ -399,42 +259,39 @@ class _AppointmentState extends State<Appointment> {
     );
   }
 
-  Widget screeningCard() {
+  Widget screeningCard(AppointmentProvider provider) {
+    final activeAssessment = provider.activeAssessment;
     if (activeAssessment == null) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: const Color(0xFFE5DDDF)),
         ),
         child: const Text(
-          "No saved AI screening report available to attach yet.",
-          style: TextStyle(fontSize: 9, color: Colors.black54),
+          'No saved AI screening report available to attach yet.',
+          style: TextStyle(fontSize: 12.5, color: Colors.black54),
         ),
       );
     }
 
     final title =
-        (activeAssessment?['title'] ?? 'Skin Screening Report').toString();
-    final risk = (activeAssessment?['riskLevel'] ?? 'Moderate Risk').toString();
+        (activeAssessment['title'] ?? 'Skin Screening Report').toString();
+    final risk = (activeAssessment['riskLevel'] ?? 'Moderate Risk').toString();
     final rawDate =
-        activeAssessment?['assessedAt'] ?? activeAssessment?['createdAt'];
+        activeAssessment['assessedAt'] ?? activeAssessment['createdAt'];
     final parsed =
         rawDate != null ? DateTime.tryParse(rawDate.toString()) : null;
     final dateStr =
         parsed != null ? DateFormat('MMM d').format(parsed.toLocal()) : '';
 
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          shareReport = !shareReport;
-        });
-      },
+      onTap: () => provider.setShareReport(!provider.shareReport),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
@@ -443,19 +300,19 @@ class _AppointmentState extends State<Appointment> {
         child: Row(
           children: [
             Container(
-              height: 36,
-              width: 36,
+              height: 40,
+              width: 40,
               decoration: BoxDecoration(
                 color: const Color(0xFFEAD5C4),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Icon(
                 Icons.image_outlined,
-                size: 18,
+                size: 20,
                 color: Color(0xFF8B634D),
               ),
             ),
-            const SizedBox(width: 9),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -463,22 +320,22 @@ class _AppointmentState extends State<Appointment> {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    dateStr.isNotEmpty ? "$dateStr  ·  $risk" : risk,
-                    style: const TextStyle(fontSize: 8, color: Colors.black54),
+                    dateStr.isNotEmpty ? '$dateStr  ·  $risk' : risk,
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
                   ),
                 ],
               ),
             ),
             Icon(
-              shareReport ? Icons.check_circle : Icons.circle_outlined,
-              color: shareReport ? primaryColor : Colors.black38,
-              size: 14,
+              provider.shareReport ? Icons.check_circle : Icons.circle_outlined,
+              color: provider.shareReport ? primaryColor : Colors.black38,
+              size: 18,
             ),
           ],
         ),
@@ -486,13 +343,14 @@ class _AppointmentState extends State<Appointment> {
     );
   }
 
-  void confirmAppointment() {
-    if (!SessionManager.instance.isLoggedIn) {
+  void confirmAppointment(AppointmentProvider provider) {
+    final session = context.read<SessionManager>();
+    if (!session.isLoggedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text("Please sign in to book an appointment."),
+          content: const Text('Please sign in to book an appointment.'),
           action: SnackBarAction(
-            label: "Sign In",
+            label: 'Sign In',
             onPressed: () {
               Navigator.push(
                 context,
@@ -505,26 +363,29 @@ class _AppointmentState extends State<Appointment> {
       return;
     }
 
-    if (activeDoctor == null || dates.isEmpty || slots.isEmpty) {
+    if (provider.activeDoctor == null ||
+        provider.dates.isEmpty ||
+        provider.slots.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Doctor schedule is not available yet.")),
+        const SnackBar(content: Text('Doctor schedule is not available yet.')),
       );
       return;
     }
 
-    final chosenSlot = slots[selectedTime];
+    final chosenSlot = provider.slots[provider.selectedTime];
     if (chosenSlot['isAvailable'] == false) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please select an available time slot.")),
+        const SnackBar(content: Text('Please select an available time slot.')),
       );
       return;
     }
 
-    final doctorName = (activeDoctor?['name'] ?? 'Dermatologist').toString();
-    final visitType = selectedVisit == 0 ? "In-Person" : "Video Consult";
+    final doctorName =
+        (provider.activeDoctor?['name'] ?? 'Dermatologist').toString();
+    final visitType =
+        provider.selectedVisit == 0 ? 'In-Person' : 'Video Consult';
     final dateDisplay =
-        "${dates[selectedDate]["day"]}, ${dates[selectedDate]["date"]}";
-    final isoDate = dates[selectedDate]["iso"]!;
+        '${provider.dates[provider.selectedDate]['day']}, ${provider.dates[provider.selectedDate]['date']}';
     final slotLabel = (chosenSlot['timeSlot'] ?? '').toString();
 
     showDialog(
@@ -535,64 +396,72 @@ class _AppointmentState extends State<Appointment> {
             borderRadius: BorderRadius.circular(16),
           ),
           title: const Text(
-            "Confirm Appointment",
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            'Confirm Appointment',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                "Your appointment details:",
-                style: TextStyle(fontSize: 11),
+                'Your appointment details:',
+                style: TextStyle(fontSize: 13.5),
               ),
               const SizedBox(height: 10),
-              Text(
-                "Doctor: $doctorName",
-                style: const TextStyle(fontSize: 10),
-              ),
+              Text('Doctor: $doctorName', style: const TextStyle(fontSize: 13)),
+              const SizedBox(height: 6),
+              Text('Visit: $visitType', style: const TextStyle(fontSize: 13)),
+              const SizedBox(height: 6),
+              Text('Date: $dateDisplay', style: const TextStyle(fontSize: 13)),
+              const SizedBox(height: 6),
+              Text('Time: $slotLabel', style: const TextStyle(fontSize: 13)),
               const SizedBox(height: 6),
               Text(
-                "Visit: $visitType",
-                style: const TextStyle(fontSize: 10),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                "Date: $dateDisplay",
-                style: const TextStyle(fontSize: 10),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                "Time: $slotLabel",
-                style: const TextStyle(fontSize: 10),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                "Share AI report: ${shareReport && activeAssessment != null ? "Yes" : "No"}",
-                style: const TextStyle(fontSize: 10),
+                'Share AI report: ${provider.shareReport && provider.activeAssessment != null ? 'Yes' : 'No'}',
+                style: const TextStyle(fontSize: 13),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text("Cancel", style: TextStyle(color: primaryColor)),
+              child: Text('Cancel', style: TextStyle(color: primaryColor)),
             ),
             ElevatedButton(
               onPressed: () async {
                 Navigator.pop(ctx);
-                await _submitAppointment(
-                  doctorId: (activeDoctor?['_id'] ?? '').toString(),
+                final res = await provider.submitAppointment(
                   visitType: visitType,
-                  appointmentDate: isoDate,
-                  timeSlot: slotLabel,
+                  notes: notesController.text.trim(),
                 );
+                if (!mounted) return;
+                if (res != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        (res['message'] as String?) ??
+                            'Appointment request submitted successfully.',
+                      ),
+                    ),
+                  );
+                  Navigator.pop(context);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        provider.errorMessage ??
+                            'Unable to submit appointment.',
+                      ),
+                    ),
+                  );
+                  provider.loadSlotsForSelectedDate();
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: primaryColor,
                 foregroundColor: Colors.white,
               ),
-              child: const Text("Confirm", style: TextStyle(fontSize: 10)),
+              child: const Text('Confirm', style: TextStyle(fontSize: 13)),
             ),
           ],
         );
@@ -600,59 +469,11 @@ class _AppointmentState extends State<Appointment> {
     );
   }
 
-  Future<void> _submitAppointment({
-    required String doctorId,
-    required String visitType,
-    required String appointmentDate,
-    required String timeSlot,
-  }) async {
-    setState(() {
-      isSubmitting = true;
-    });
-
-    try {
-      final res = await ApiService.createAppointment(
-        doctorId: doctorId,
-        visitType: visitType,
-        appointmentDate: appointmentDate,
-        timeSlot: timeSlot,
-        shareAiReport: shareReport && activeAssessment != null,
-        assessmentId: activeAssessment?['_id']?.toString(),
-        notes: notesController.text.trim(),
-      );
-
-      SessionManager.instance.notifyDataChanged();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            (res['message'] as String?) ??
-                "Appointment request submitted successfully.",
-          ),
-        ),
-      );
-      Navigator.pop(context);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-      _loadSlotsForSelectedDate();
-    } finally {
-      if (mounted) {
-        setState(() {
-          isSubmitting = false;
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<AppointmentProvider>();
     final clinicSubtitle =
-        (activeDoctor?['clinic'] ?? 'City Dermatology & Laser Center')
-            .toString();
+        (provider.activeDoctor?['clinic'] ?? 'Dermatology Clinic').toString();
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -669,14 +490,14 @@ class _AppointmentState extends State<Appointment> {
                   InkWell(
                     onTap: () => Navigator.pop(context),
                     child: Container(
-                      height: 29,
-                      width: 29,
+                      height: 32,
+                      width: 32,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
                         border: Border.all(color: const Color(0xFFE5DDDF)),
                       ),
-                      child: const Icon(Icons.arrow_back, size: 16),
+                      child: const Icon(Icons.arrow_back, size: 17),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -685,9 +506,9 @@ class _AppointmentState extends State<Appointment> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Book Appointment",
+                          'Book Appointment',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 17,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -695,7 +516,7 @@ class _AppointmentState extends State<Appointment> {
                         Text(
                           clinicSubtitle,
                           style: const TextStyle(
-                            fontSize: 8,
+                            fontSize: 12,
                             color: Colors.black54,
                           ),
                         ),
@@ -706,98 +527,112 @@ class _AppointmentState extends State<Appointment> {
               ),
             ),
             Expanded(
-              child: isInitializing
+              child: provider.isInitializing
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 13,
-                        vertical: 10,
+                        vertical: 12,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          doctorCard(),
-                          const SizedBox(height: 15),
-                          sectionTitle("Visit type"),
+                          doctorCard(provider.activeDoctor),
+                          const SizedBox(height: 16),
+                          sectionTitle('Visit type'),
                           Row(
                             children: [
                               visitTypeCard(
+                                provider: provider,
                                 index: 0,
                                 icon: Icons.medical_services_outlined,
-                                title: "In-Person",
-                                subtitle: "Dermoscopy exam",
+                                title: 'In-Person',
+                                subtitle: 'Dermoscopy exam',
                               ),
                               const SizedBox(width: 8),
                               visitTypeCard(
+                                provider: provider,
                                 index: 1,
                                 icon: Icons.video_call_outlined,
-                                title: "Video Consult",
-                                subtitle: "Initial review",
+                                title: 'Video Consult',
+                                subtitle: 'Initial review',
                               ),
                             ],
                           ),
-                          const SizedBox(height: 15),
-                          sectionTitle("Select date & time"),
+                          const SizedBox(height: 16),
+                          sectionTitle('Select date & time'),
                           Row(
                             children: [
-                              for (int i = 0; i < dates.length; i++) ...[
-                                dateCard(i),
-                                if (i != dates.length - 1)
+                              for (int i = 0; i < provider.dates.length; i++) ...[
+                                dateCard(provider, i),
+                                if (i != provider.dates.length - 1)
                                   const SizedBox(width: 6),
                               ],
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          if (isLoadingSlots)
+                          const SizedBox(height: 10),
+                          if (provider.isLoadingSlots)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 16),
                               child: Center(
                                 child: SizedBox(
-                                  height: 18,
-                                  width: 18,
+                                  height: 20,
+                                  width: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                   ),
                                 ),
                               ),
                             )
+                          else if (provider.slotsError != null &&
+                              provider.slots.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                provider.slotsError!,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                            )
                           else ...[
-                            for (int i = 0; i < slots.length; i += 2) ...[
+                            for (int i = 0; i < provider.slots.length; i += 2) ...[
                               Row(
                                 children: [
-                                  timeCard(i),
+                                  timeCard(provider, i),
                                   const SizedBox(width: 7),
-                                  if (i + 1 < slots.length)
-                                    timeCard(i + 1)
+                                  if (i + 1 < provider.slots.length)
+                                    timeCard(provider, i + 1)
                                   else
                                     const Expanded(child: SizedBox()),
                                 ],
                               ),
-                              if (i + 2 < slots.length)
+                              if (i + 2 < provider.slots.length)
                                 const SizedBox(height: 7),
                             ],
                           ],
                           const SizedBox(height: 16),
-                          sectionTitle("Share AI screening with doctor"),
-                          screeningCard(),
-                          const SizedBox(height: 12),
-                          sectionTitle("Reason or notes (optional)"),
+                          sectionTitle('Share AI screening with doctor'),
+                          screeningCard(provider),
+                          const SizedBox(height: 14),
+                          sectionTitle('Reason or notes (optional)'),
                           TextField(
                             controller: notesController,
                             maxLines: 2,
-                            style: const TextStyle(fontSize: 9.5),
+                            style: const TextStyle(fontSize: 13),
                             decoration: InputDecoration(
                               hintText:
-                                  "Describe symptoms, duration, or changes noticed...",
+                                  'Describe symptoms, duration, or changes noticed...',
                               hintStyle: const TextStyle(
-                                fontSize: 8.5,
+                                fontSize: 12,
                                 color: Colors.black54,
                               ),
                               filled: true,
                               fillColor: Colors.white,
-                              contentPadding: const EdgeInsets.all(10),
+                              contentPadding: const EdgeInsets.all(11),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(12),
                                 borderSide: const BorderSide(
@@ -812,17 +647,18 @@ class _AppointmentState extends State<Appointment> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 15),
+                          const SizedBox(height: 16),
                           SizedBox(
                             width: double.infinity,
-                            height: 41,
+                            height: 44,
                             child: ElevatedButton.icon(
-                              onPressed:
-                                  isSubmitting ? null : confirmAppointment,
-                              icon: isSubmitting
+                              onPressed: provider.isSubmitting
+                                  ? null
+                                  : () => confirmAppointment(provider),
+                              icon: provider.isSubmitting
                                   ? const SizedBox(
-                                      height: 14,
-                                      width: 14,
+                                      height: 16,
+                                      width: 16,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                         color: Colors.white,
@@ -830,14 +666,14 @@ class _AppointmentState extends State<Appointment> {
                                     )
                                   : const Icon(
                                       Icons.calendar_month_outlined,
-                                      size: 14,
+                                      size: 17,
                                     ),
                               label: Text(
-                                isSubmitting
-                                    ? "Booking..."
-                                    : "Confirm Appointment",
+                                provider.isSubmitting
+                                    ? 'Booking...'
+                                    : 'Confirm Appointment',
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),

@@ -36,8 +36,8 @@ class SkinovaBottomNavigationBar extends StatelessWidget {
       backgroundColor: Colors.white,
       selectedItemColor: _primaryColor,
       unselectedItemColor: Colors.black54,
-      selectedFontSize: 9,
-      unselectedFontSize: 9,
+      selectedFontSize: 12,
+      unselectedFontSize: 11.5,
       elevation: 5,
       onTap: (index) {
         if (onTap != null) {
@@ -48,27 +48,27 @@ class SkinovaBottomNavigationBar extends StatelessWidget {
       },
       items: const [
         BottomNavigationBarItem(
-          icon: Icon(Icons.home_outlined, size: 18),
-          activeIcon: Icon(Icons.home, size: 18),
+          icon: Icon(Icons.home_outlined, size: 21),
+          activeIcon: Icon(Icons.home, size: 21),
           label: "Home",
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.center_focus_weak, size: 18),
-          activeIcon: Icon(Icons.center_focus_strong, size: 18),
+          icon: Icon(Icons.center_focus_weak, size: 21),
+          activeIcon: Icon(Icons.center_focus_strong, size: 21),
           label: "Scan",
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.history, size: 18),
+          icon: Icon(Icons.history, size: 21),
           label: "History",
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.menu_book_outlined, size: 18),
-          activeIcon: Icon(Icons.menu_book, size: 18),
+          icon: Icon(Icons.menu_book_outlined, size: 21),
+          activeIcon: Icon(Icons.menu_book, size: 21),
           label: "Learn",
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.person_outline, size: 18),
-          activeIcon: Icon(Icons.person, size: 18),
+          icon: Icon(Icons.person_outline, size: 21),
+          activeIcon: Icon(Icons.person, size: 21),
           label: "Profile",
         ),
       ],

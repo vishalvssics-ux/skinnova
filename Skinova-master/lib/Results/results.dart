@@ -1,12 +1,12 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_skinova_/Doctors/doctors.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
+import 'package:flutter_skinova_/providers/assessment_provider.dart';
 import 'package:flutter_skinova_/services/api_config.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
-import 'package:flutter_skinova_/services/session_manager.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
 class Results extends StatefulWidget {
   final File? imageFile;
@@ -26,46 +26,34 @@ class Results extends StatefulWidget {
 
 class _ResultsState extends State<Results> {
   final Color primaryColor = const Color(0xFF451329);
-
   bool showGradCAM = true;
-  bool isBookmarked = false;
-  bool isTogglingBookmark = false;
-  Map<String, dynamic>? currentAssessment;
 
   @override
   void initState() {
     super.initState();
-    currentAssessment = widget.assessment != null
-        ? Map<String, dynamic>.from(widget.assessment!)
-        : null;
-    isBookmarked = currentAssessment?['isBookmarked'] == true;
-    _refreshFromServerIfNeeded();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final provider = context.read<AssessmentProvider>();
+      if (widget.assessment != null) {
+        provider.setCurrentAssessment(widget.assessment);
+        final id = (widget.assessment?['_id'] ?? '').toString();
+        if (id.isNotEmpty) {
+          provider.refreshAssessmentById(id);
+        }
+      } else {
+        provider.loadRecentAsCurrent();
+      }
+    });
   }
 
-  Future<void> _refreshFromServerIfNeeded() async {
-    final id = (currentAssessment?['_id'] ?? '').toString();
-    if (id.isEmpty || !SessionManager.instance.isLoggedIn) return;
-    try {
-      final res = await ApiService.getAssessmentById(id);
-      if (!mounted || res['assessment'] is! Map) return;
-      setState(() {
-        currentAssessment = Map<String, dynamic>.from(res['assessment'] as Map);
-        isBookmarked = currentAssessment?['isBookmarked'] == true;
-      });
-    } catch (_) {
-      // Keep local snapshot if offline
-    }
-  }
-
-  void _editAssessmentDialog() {
-    final id = (currentAssessment?['_id'] ?? '').toString();
+  void _editAssessmentDialog(Map<String, dynamic> currentAssessment) {
+    final id = (currentAssessment['_id'] ?? '').toString();
     if (id.isEmpty) return;
 
     final locCtrl = TextEditingController(
-      text: (currentAssessment?['location'] ?? '').toString(),
+      text: (currentAssessment['location'] ?? '').toString(),
     );
     final notesCtrl = TextEditingController(
-      text: (currentAssessment?['notes'] ?? '').toString(),
+      text: (currentAssessment['notes'] ?? '').toString(),
     );
 
     showDialog(
@@ -75,30 +63,30 @@ class _ResultsState extends State<Results> {
         return StatefulBuilder(
           builder: (ctx, setModalState) => AlertDialog(
             title: const Text(
-              "Edit Assessment Details",
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              'Edit Assessment Details',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: locCtrl,
-                  style: const TextStyle(fontSize: 11),
-                  decoration: const InputDecoration(labelText: "Body location"),
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: const InputDecoration(labelText: 'Body location'),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: notesCtrl,
                   maxLines: 3,
-                  style: const TextStyle(fontSize: 11),
-                  decoration: const InputDecoration(labelText: "Notes"),
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: const InputDecoration(labelText: 'Notes'),
                 ),
               ],
             ),
             actions: [
               TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text("Cancel"),
+                child: const Text('Cancel'),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -109,30 +97,27 @@ class _ResultsState extends State<Results> {
                     ? null
                     : () async {
                         setModalState(() => saving = true);
-                        try {
-                          final res = await ApiService.updateAssessment(
-                            id,
-                            location: locCtrl.text,
-                            notes: notesCtrl.text,
-                          );
-                          if (res['assessment'] is Map) {
-                            setState(() {
-                              currentAssessment = Map<String, dynamic>.from(
-                                res['assessment'] as Map,
-                              );
-                            });
-                          }
-                          SessionManager.instance.notifyDataChanged();
+                        final provider = context.read<AssessmentProvider>();
+                        final ok = await provider.updateAssessment(
+                          id,
+                          location: locCtrl.text,
+                          notes: notesCtrl.text,
+                        );
+                        if (!mounted) return;
+                        if (ok) {
                           if (ctx.mounted) Navigator.pop(ctx);
-                        } on ApiException catch (e) {
+                        } else {
                           setModalState(() => saving = false);
-                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.message)),
+                            SnackBar(
+                              content: Text(
+                                provider.errorMessage ?? 'Unable to update.',
+                              ),
+                            ),
                           );
                         }
                       },
-                child: Text(saving ? "Saving..." : "Save"),
+                child: Text(saving ? 'Saving...' : 'Save'),
               ),
             ],
           ),
@@ -141,61 +126,43 @@ class _ResultsState extends State<Results> {
     );
   }
 
-  Future<void> _toggleBookmark() async {
-    final id = (currentAssessment?['_id'] ?? '').toString();
-    if (id.isEmpty) {
-      setState(() {
-        isBookmarked = !isBookmarked;
-      });
-      return;
-    }
+  Future<void> _toggleBookmark(Map<String, dynamic> currentAssessment) async {
+    final id = (currentAssessment['_id'] ?? '').toString();
+    if (id.isEmpty) return;
 
-    if (isTogglingBookmark) return;
-    setState(() {
-      isTogglingBookmark = true;
-    });
+    final provider = context.read<AssessmentProvider>();
+    if (provider.isTogglingBookmark) return;
 
-    try {
-      final res = await ApiService.toggleBookmark(
-        id,
-        isBookmarked: !isBookmarked,
-      );
-      final updated = res['isBookmarked'] == true;
-      setState(() {
-        isBookmarked = updated;
-        currentAssessment?['isBookmarked'] = updated;
-      });
-      SessionManager.instance.notifyDataChanged();
-      if (!mounted) return;
+    final ok = await provider.toggleBookmark(id);
+    if (!mounted) return;
+
+    if (ok) {
+      final isNowBookmarked =
+          provider.currentAssessment?['isBookmarked'] == true;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            updated ? "Assessment bookmarked" : "Bookmark removed",
+            isNowBookmarked ? 'Assessment bookmarked' : 'Bookmark removed',
           ),
         ),
       );
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(
+          content: Text(provider.errorMessage ?? 'Unable to update bookmark'),
+        ),
       );
-    } finally {
-      if (mounted) {
-        setState(() {
-          isTogglingBookmark = false;
-        });
-      }
     }
   }
 
   String _formatDate(dynamic raw) {
-    if (raw == null) return "";
+    if (raw == null) return '';
     final dt = DateTime.tryParse(raw.toString());
     if (dt == null) return raw.toString();
     return DateFormat('MMM d, yyyy').format(dt.toLocal());
   }
 
-  Widget _buildImagePreview() {
+  Widget _buildImagePreview(Map<String, dynamic>? currentAssessment) {
     final targetPath = showGradCAM
         ? (currentAssessment?['gradCamImageUrl'] ??
                 currentAssessment?['originalImageUrl'])
@@ -230,7 +197,6 @@ class _ResultsState extends State<Results> {
 
     if (!showGradCAM) return baseImage;
 
-    // Grad-CAM heatmap attention overlay visualization
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -239,10 +205,10 @@ class _ResultsState extends State<Results> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: RadialGradient(
-                colors: [
-                  const Color(0x88FF3D00),
-                  const Color(0x55FFC107),
-                  const Color(0x2200E5FF),
+                colors: const [
+                  Color(0x88FF3D00),
+                  Color(0x55FFC107),
+                  Color(0x2200E5FF),
                   Colors.transparent,
                 ],
                 stops: const [0.0, 0.35, 0.7, 1.0],
@@ -269,25 +235,68 @@ class _ResultsState extends State<Results> {
 
   @override
   Widget build(BuildContext context) {
-    final data = currentAssessment;
-    final risk = (data?['riskLevel'] ?? 'Moderate Risk').toString();
-    final title = (data?['title'] ?? 'Sample Lesion Classification').toString();
-    final location = (data?['location'] ?? '').toString();
-    final confidenceNum =
-        (data?['confidenceScore'] as num?)?.toDouble() ?? 78.0;
-    final modelName =
-        (data?['modelName'] ?? 'EfficientNet-B4 Skinova Triage').toString();
-    final gradCamExplanation = (data?['gradCamExplanation'] ??
-            'Grad-CAM visualization highlights pigment and border regions influencing the prediction.')
+    final provider = context.watch<AssessmentProvider>();
+    final data = provider.currentAssessment ?? widget.assessment;
+
+    if (provider.isLoadingDetail && data == null) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFFAF7F8),
+        body: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+
+    if (data == null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFFAF7F8),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  onTap: () => Navigator.pop(context),
+                  child: Container(
+                    height: 32,
+                    width: 32,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFE5DDDF)),
+                    ),
+                    child: const Icon(Icons.arrow_back, size: 17),
+                  ),
+                ),
+                const Expanded(
+                  child: Center(
+                    child: Text(
+                      'No assessment data available. Run a scan to view AI results.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13.5, color: Colors.black54),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        bottomNavigationBar: const SkinovaBottomNavigationBar(currentIndex: 1),
+      );
+    }
+
+    final isBookmarked = data['isBookmarked'] == true;
+    final risk = (data['riskLevel'] ?? 'Unknown').toString();
+    final title = (data['title'] ?? 'Skin Assessment').toString();
+    final location = (data['location'] ?? '').toString();
+    final confidenceNum = (data['confidenceScore'] as num?)?.toDouble() ?? 0.0;
+    final modelName = (data['modelName'] ?? '').toString();
+    final gradCamExplanation = (data['gradCamExplanation'] ?? '').toString();
+    final recommendation = (data['recommendation'] ?? '').toString();
+    final disclaimer = (data['disclaimer'] ??
+            'Medical disclaimer: AI predictions are preliminary screening support, not a medical diagnosis.')
         .toString();
-    final recommendation = (data?['recommendation'] ??
-            'Consult a qualified dermatologist for clinical dermoscopy evaluation.')
-        .toString();
-    final disclaimer = (data?['disclaimer'] ??
-            'Medical disclaimer: AI predictions are preliminary screening support, not a medical diagnosis. A low-risk result never proves a lesion is harmless.')
-        .toString();
-    final assessedDate = _formatDate(data?['assessedAt'] ?? data?['createdAt']);
-    final followUpDate = _formatDate(data?['nextFollowUpDate']);
+    final assessedDate = _formatDate(data['assessedAt'] ?? data['createdAt']);
+    final followUpDate = _formatDate(data['nextFollowUpDate']);
 
     final Color riskBg = risk == 'Low Risk'
         ? const Color(0xFFE4F4E7)
@@ -321,14 +330,14 @@ class _ResultsState extends State<Results> {
                     InkWell(
                       onTap: () => Navigator.pop(context),
                       child: Container(
-                        height: 30,
-                        width: 30,
+                        height: 32,
+                        width: 32,
                         decoration: BoxDecoration(
                           color: Colors.white,
                           shape: BoxShape.circle,
                           border: Border.all(color: const Color(0xFFE5DDDF)),
                         ),
-                        child: const Icon(Icons.arrow_back, size: 16),
+                        child: const Icon(Icons.arrow_back, size: 17),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -337,9 +346,9 @@ class _ResultsState extends State<Results> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            "AI Results",
+                            'AI Results',
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: 17,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -348,31 +357,30 @@ class _ResultsState extends State<Results> {
                             [
                               if (location.isNotEmpty) location,
                               if (assessedDate.isNotEmpty) assessedDate,
-                              if (data == null) "Screening preview",
-                            ].join(" • "),
+                            ].join(' • '),
                             style: const TextStyle(
-                              fontSize: 8,
+                              fontSize: 12,
                               color: Colors.black54,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if ((currentAssessment?['_id'] ?? '').toString().isNotEmpty)
+                    if ((data['_id'] ?? '').toString().isNotEmpty)
                       IconButton(
-                        tooltip: "Edit location & notes",
-                        onPressed: _editAssessmentDialog,
+                        tooltip: 'Edit location & notes',
+                        onPressed: () => _editAssessmentDialog(data),
                         icon: Icon(
                           Icons.edit_outlined,
-                          size: 18,
+                          size: 20,
                           color: primaryColor,
                         ),
                       ),
                     IconButton(
-                      onPressed: _toggleBookmark,
+                      onPressed: () => _toggleBookmark(data),
                       icon: Icon(
                         isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-                        size: 20,
+                        size: 22,
                         color: primaryColor,
                       ),
                     ),
@@ -390,16 +398,16 @@ class _ResultsState extends State<Results> {
                   child: Column(
                     children: [
                       SizedBox(
-                        height: 155,
+                        height: 165,
                         width: double.infinity,
-                        child: _buildImagePreview(),
+                        child: _buildImagePreview(data),
                       ),
                       Padding(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           children: [
                             Container(
-                              height: 32,
+                              height: 36,
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF7F2F3),
                                 borderRadius: BorderRadius.circular(20),
@@ -423,9 +431,9 @@ class _ResultsState extends State<Results> {
                                               BorderRadius.circular(20),
                                         ),
                                         child: Text(
-                                          "Grad-CAM",
+                                          'Grad-CAM',
                                           style: TextStyle(
-                                            fontSize: 9,
+                                            fontSize: 12.5,
                                             fontWeight: FontWeight.bold,
                                             color: showGradCAM
                                                 ? Colors.white
@@ -452,9 +460,9 @@ class _ResultsState extends State<Results> {
                                               BorderRadius.circular(20),
                                         ),
                                         child: Text(
-                                          "Original Photo",
+                                          'Original Photo',
                                           style: TextStyle(
-                                            fontSize: 9,
+                                            fontSize: 12.5,
                                             fontWeight: FontWeight.bold,
                                             color: !showGradCAM
                                                 ? Colors.white
@@ -467,14 +475,14 @@ class _ResultsState extends State<Results> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 9),
                             Text(
                               showGradCAM
                                   ? gradCamExplanation
-                                  : "Original uploaded skin lesion image.",
+                                  : 'Original uploaded skin lesion image.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                fontSize: 8,
+                                fontSize: 12,
                                 color: Colors.black54,
                                 height: 1.5,
                               ),
@@ -488,7 +496,7 @@ class _ResultsState extends State<Results> {
                 const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
@@ -504,7 +512,7 @@ class _ResultsState extends State<Results> {
                             child: Text(
                               modelName,
                               style: const TextStyle(
-                                fontSize: 9,
+                                fontSize: 12,
                                 color: Colors.black54,
                               ),
                               overflow: TextOverflow.ellipsis,
@@ -512,7 +520,7 @@ class _ResultsState extends State<Results> {
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
+                              horizontal: 10,
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
@@ -521,12 +529,12 @@ class _ResultsState extends State<Results> {
                             ),
                             child: Row(
                               children: [
-                                Icon(riskIcon, size: 10, color: riskFg),
-                                const SizedBox(width: 4),
+                                Icon(riskIcon, size: 13, color: riskFg),
+                                const SizedBox(width: 5),
                                 Text(
                                   risk,
                                   style: TextStyle(
-                                    fontSize: 8,
+                                    fontSize: 11.5,
                                     color: riskFg,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -540,7 +548,7 @@ class _ResultsState extends State<Results> {
                       Text(
                         title,
                         style: const TextStyle(
-                          fontSize: 13,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -549,93 +557,94 @@ class _ResultsState extends State<Results> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text(
-                            "Model confidence",
+                            'Model confidence',
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 12.5,
                               color: Colors.black54,
                             ),
                           ),
                           Text(
-                            "${confidenceNum.round()}%",
+                            '${confidenceNum.round()}%',
                             style: const TextStyle(
-                              fontSize: 9,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
                         child: LinearProgressIndicator(
                           value: (confidenceNum / 100).clamp(0.0, 1.0),
-                          minHeight: 5,
+                          minHeight: 6,
                           backgroundColor: const Color(0xFFEAE3E5),
                           valueColor: AlwaysStoppedAnimation(riskFg),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: riskBg,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "Recommended next step",
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: riskFg,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              recommendation,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: riskFg,
-                                height: 1.5,
-                              ),
-                            ),
-                            if (followUpDate.isNotEmpty) ...[
-                              const SizedBox(height: 6),
+                      if (recommendation.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: riskBg,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                "Recommended follow-up by: $followUpDate",
+                                'Recommended next step',
                                 style: TextStyle(
-                                  fontSize: 8,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
                                   color: riskFg,
                                 ),
                               ),
+                              const SizedBox(height: 5),
+                              Text(
+                                recommendation,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: riskFg,
+                                  height: 1.5,
+                                ),
+                              ),
+                              if (followUpDate.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Recommended follow-up by: $followUpDate',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: riskFg,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
+                      ],
+                      const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
-                        height: 38,
+                        height: 40,
                         child: ElevatedButton.icon(
                           onPressed: () {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (context) => Doctors(
-                                  sharedAssessment: currentAssessment,
-                                ),
+                                builder: (context) =>
+                                    Doctors(sharedAssessment: data),
                               ),
                             );
                           },
-                          icon: const Icon(Icons.add_box_outlined, size: 14),
+                          icon: const Icon(Icons.add_box_outlined, size: 16),
                           label: const Text(
-                            "Find Nearby Dermatologist",
+                            'Find Nearby Dermatologist',
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -666,7 +675,7 @@ class _ResultsState extends State<Results> {
                     children: [
                       Icon(
                         Icons.shield_outlined,
-                        size: 14,
+                        size: 16,
                         color: primaryColor,
                       ),
                       const SizedBox(width: 8),
@@ -674,7 +683,7 @@ class _ResultsState extends State<Results> {
                         child: Text(
                           disclaimer,
                           style: const TextStyle(
-                            fontSize: 8,
+                            fontSize: 11.5,
                             color: Colors.black54,
                             height: 1.5,
                           ),

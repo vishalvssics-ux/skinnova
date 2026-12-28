@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
+import 'package:flutter_skinova_/providers/auth_provider.dart';
+import 'package:provider/provider.dart';
 
 class ResetPassword extends StatefulWidget {
   final bool isChangePasswordMode;
@@ -26,7 +27,6 @@ class _ResetPasswordState extends State<ResetPassword> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  bool isLoading = false;
   bool showTokenStep = false;
   bool obscureNew = true;
 
@@ -43,7 +43,7 @@ class _ResetPasswordState extends State<ResetPassword> {
   InputDecoration _fieldDecoration(String hint) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(fontSize: 9, color: Colors.black54),
+      hintStyle: const TextStyle(fontSize: 12.5, color: Colors.black54),
       filled: true,
       fillColor: const Color(0xFFF7F2F3),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -63,38 +63,39 @@ class _ResetPasswordState extends State<ResetPassword> {
   }
 
   Future<void> _submit() async {
-    if (!formkey.currentState!.validate() || isLoading) return;
+    final auth = context.read<AuthProvider>();
+    if (!formkey.currentState!.validate() || auth.isLoading) return;
 
-    setState(() {
-      isLoading = true;
-    });
+    if (widget.isChangePasswordMode) {
+      final res = await auth.changePassword(
+        currentPassword: currentPasswordController.text,
+        newPassword: newPasswordController.text,
+        confirmPassword: confirmPasswordController.text,
+      );
 
-    try {
-      if (widget.isChangePasswordMode) {
-        final res = await ApiService.changePassword(
-          currentPassword: currentPasswordController.text,
-          newPassword: newPasswordController.text,
-          confirmPassword: confirmPasswordController.text,
-        );
-
-        if (!mounted) return;
+      if (!mounted) return;
+      if (res != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              (res['message'] as String?) ?? "Password updated successfully",
+              (res['message'] as String?) ?? 'Password updated successfully',
             ),
           ),
         );
         Navigator.pop(context);
-        return;
-      }
-
-      if (!showTokenStep) {
-        final res = await ApiService.forgotPassword(
-          email: emailcontroller.text,
+      } else if (auth.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
         );
-        if (!mounted) return;
+      }
+      return;
+    }
 
+    if (!showTokenStep) {
+      final res = await auth.forgotPassword(email: emailcontroller.text);
+      if (!mounted) return;
+
+      if (res != null) {
         final devToken = res['resetToken'] as String?;
         if (devToken != null && devToken.isNotEmpty) {
           tokenController.text = devToken;
@@ -108,48 +109,47 @@ class _ResetPasswordState extends State<ResetPassword> {
           SnackBar(
             content: Text(
               (res['message'] as String?) ??
-                  "Password reset link request submitted successfully!",
+                  'Password reset link request submitted successfully!',
             ),
           ),
         );
-      } else {
-        final res = await ApiService.resetPassword(
-          token: tokenController.text,
-          newPassword: newPasswordController.text,
-          confirmPassword: confirmPasswordController.text,
+      } else if (auth.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
         );
+      }
+    } else {
+      final res = await auth.resetPassword(
+        token: tokenController.text,
+        newPassword: newPasswordController.text,
+        confirmPassword: confirmPasswordController.text,
+      );
 
-        if (!mounted) return;
+      if (!mounted) return;
+      if (res != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              (res['message'] as String?) ?? "Password reset successfully",
+              (res['message'] as String?) ?? 'Password reset successfully',
             ),
           ),
         );
-
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (context) => const MainNavigation()),
           (route) => false,
         );
-      }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
+      } else if (auth.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
     final isChangeMode = widget.isChangePasswordMode;
 
     return Scaffold(
@@ -174,8 +174,8 @@ class _ResetPasswordState extends State<ResetPassword> {
                             GestureDetector(
                               onTap: () => Navigator.pop(context),
                               child: Container(
-                                height: 30,
-                                width: 30,
+                                height: 32,
+                                width: 32,
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   shape: BoxShape.circle,
@@ -185,7 +185,7 @@ class _ResetPasswordState extends State<ResetPassword> {
                                 ),
                                 child: const Icon(
                                   Icons.arrow_back,
-                                  size: 16,
+                                  size: 17,
                                   color: Colors.black87,
                                 ),
                               ),
@@ -193,10 +193,10 @@ class _ResetPasswordState extends State<ResetPassword> {
                             const SizedBox(width: 10),
                             Text(
                               isChangeMode
-                                  ? "Change password"
-                                  : "Reset password",
+                                  ? 'Change password'
+                                  : 'Reset password',
                               style: const TextStyle(
-                                fontSize: 13,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.black87,
                               ),
@@ -206,25 +206,25 @@ class _ResetPasswordState extends State<ResetPassword> {
                         const SizedBox(height: 16),
                         Text(
                           isChangeMode
-                              ? "Update your password"
+                              ? 'Update your password'
                               : showTokenStep
-                                  ? "Enter reset token"
-                                  : "Forgot your password?",
+                                  ? 'Enter reset token'
+                                  : 'Forgot your password?',
                           style: const TextStyle(
-                            fontSize: 20,
+                            fontSize: 21,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF191919),
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           isChangeMode
-                              ? "Enter your current password and choose a strong new password (8+ characters)."
+                              ? 'Enter your current password and choose a strong new password (8+ characters).'
                               : showTokenStep
-                                  ? "Paste the 15-minute reset token and choose your new password."
-                                  : "Enter the email linked to your Skinova account and we'll send a secure reset link.",
+                                  ? 'Paste the 15-minute reset token and choose your new password.'
+                                  : 'Enter the email linked to your Skinova account and we\'ll send a secure reset link.',
                           style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 12.5,
                             color: Colors.black54,
                             height: 1.5,
                           ),
@@ -232,7 +232,7 @@ class _ResetPasswordState extends State<ResetPassword> {
                         const SizedBox(height: 16),
                         Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(20),
@@ -245,91 +245,91 @@ class _ResetPasswordState extends State<ResetPassword> {
                               children: [
                                 if (isChangeMode) ...[
                                   const Text(
-                                    "Current password",
+                                    'Current password',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 6),
                                   TextFormField(
                                     controller: currentPasswordController,
                                     obscureText: true,
-                                    style: const TextStyle(fontSize: 10),
+                                    style: const TextStyle(fontSize: 13.5),
                                     decoration: _fieldDecoration(
-                                      "Enter current password",
+                                      'Enter current password',
                                     ),
                                     validator: (val) =>
                                         (val == null || val.isEmpty)
-                                            ? "Enter your current password"
+                                            ? 'Enter your current password'
                                             : null,
                                   ),
-                                  const SizedBox(height: 10),
+                                  const SizedBox(height: 12),
                                 ] else if (!showTokenStep) ...[
                                   const Text(
-                                    "Email address",
+                                    'Email address',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 6),
                                   TextFormField(
                                     controller: emailcontroller,
                                     keyboardType: TextInputType.emailAddress,
-                                    style: const TextStyle(fontSize: 10),
+                                    style: const TextStyle(fontSize: 13.5),
                                     decoration: _fieldDecoration(
-                                      "maya.patel@example.org",
+                                      'maya.patel@example.org',
                                     ),
                                     validator: (value) {
                                       if (value == null || value.isEmpty) {
-                                        return "Please enter your email";
+                                        return 'Please enter your email';
                                       }
                                       if (!RegExp(
-                                        r'^[^@]+@[^@]+\.[^@]+$',
+                                        r'^[^@]+@[^@]+\.[^@]+',
                                       ).hasMatch(value)) {
-                                        return "Enter a valid email address";
+                                        return 'Enter a valid email address';
                                       }
                                       return null;
                                     },
                                   ),
                                 ] else ...[
                                   const Text(
-                                    "Reset token",
+                                    'Reset token',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 6),
                                   TextFormField(
                                     controller: tokenController,
-                                    style: const TextStyle(fontSize: 10),
+                                    style: const TextStyle(fontSize: 13.5),
                                     decoration: _fieldDecoration(
-                                      "Paste reset token",
+                                      'Paste reset token',
                                     ),
                                     validator: (val) =>
                                         (val == null || val.trim().isEmpty)
-                                            ? "Reset token is required"
+                                            ? 'Reset token is required'
                                             : null,
                                   ),
-                                  const SizedBox(height: 10),
+                                  const SizedBox(height: 12),
                                 ],
                                 if (isChangeMode || showTokenStep) ...[
                                   const Text(
-                                    "New password",
+                                    'New password',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 6),
                                   TextFormField(
                                     controller: newPasswordController,
                                     obscureText: obscureNew,
-                                    style: const TextStyle(fontSize: 10),
+                                    style: const TextStyle(fontSize: 13.5),
                                     decoration: _fieldDecoration(
-                                      "Minimum 8 characters",
+                                      'Minimum 8 characters',
                                     ).copyWith(
                                       suffixIcon: IconButton(
                                         onPressed: () {
@@ -341,47 +341,47 @@ class _ResetPasswordState extends State<ResetPassword> {
                                           obscureNew
                                               ? Icons.visibility_off
                                               : Icons.visibility,
-                                          size: 16,
+                                          size: 19,
                                         ),
                                       ),
                                     ),
                                     validator: (val) {
                                       if (val == null || val.length < 8) {
-                                        return "Password must contain at least 8 characters";
+                                        return 'Password must contain at least 8 characters';
                                       }
                                       return null;
                                     },
                                   ),
-                                  const SizedBox(height: 10),
+                                  const SizedBox(height: 12),
                                   const Text(
-                                    "Confirm new password",
+                                    'Confirm new password',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 6),
                                   TextFormField(
                                     controller: confirmPasswordController,
                                     obscureText: obscureNew,
-                                    style: const TextStyle(fontSize: 10),
+                                    style: const TextStyle(fontSize: 13.5),
                                     decoration: _fieldDecoration(
-                                      "Re-enter new password",
+                                      'Re-enter new password',
                                     ),
                                     validator: (val) {
                                       if (val != newPasswordController.text) {
-                                        return "Passwords do not match";
+                                        return 'Passwords do not match';
                                       }
                                       return null;
                                     },
                                   ),
                                 ],
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                                 SizedBox(
                                   width: double.infinity,
-                                  height: 42,
+                                  height: 44,
                                   child: ElevatedButton(
-                                    onPressed: isLoading ? null : _submit,
+                                    onPressed: auth.isLoading ? null : _submit,
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: primaryColor,
                                       foregroundColor: Colors.white,
@@ -390,7 +390,7 @@ class _ResetPasswordState extends State<ResetPassword> {
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                     ),
-                                    child: isLoading
+                                    child: auth.isLoading
                                         ? const SizedBox(
                                             height: 18,
                                             width: 18,
@@ -401,12 +401,12 @@ class _ResetPasswordState extends State<ResetPassword> {
                                           )
                                         : Text(
                                             isChangeMode
-                                                ? "Update Password"
+                                                ? 'Update Password'
                                                 : showTokenStep
-                                                    ? "Reset Password"
-                                                    : "Send Reset Link",
+                                                    ? 'Reset Password'
+                                                    : 'Send Reset Link',
                                             style: const TextStyle(
-                                              fontSize: 10,
+                                              fontSize: 13.5,
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),
@@ -423,10 +423,10 @@ class _ResetPasswordState extends State<ResetPassword> {
                                       },
                                       child: Text(
                                         showTokenStep
-                                            ? "Request a new reset token"
-                                            : "Already have a reset token?",
+                                            ? 'Request a new reset token'
+                                            : 'Already have a reset token?',
                                         style: TextStyle(
-                                          fontSize: 9,
+                                          fontSize: 12.5,
                                           color: primaryColor,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -438,26 +438,26 @@ class _ResetPasswordState extends State<ResetPassword> {
                                   color: Color(0xFFEAE3E5),
                                   height: 1,
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 12),
                                 Center(
                                   child: GestureDetector(
                                     onTap: () => Navigator.pop(context),
                                     child: RichText(
                                       text: TextSpan(
                                         style: const TextStyle(
-                                          fontSize: 9,
+                                          fontSize: 12.5,
                                           color: Colors.black54,
                                         ),
                                         children: [
                                           TextSpan(
                                             text: isChangeMode
-                                                ? "Cancel and go "
-                                                : "Remembered it? ",
+                                                ? 'Cancel and go '
+                                                : 'Remembered it? ',
                                           ),
                                           TextSpan(
                                             text: isChangeMode
-                                                ? "Back to profile"
-                                                : "Back to sign in",
+                                                ? 'Back to profile'
+                                                : 'Back to sign in',
                                             style: TextStyle(
                                               color: primaryColor,
                                               fontWeight: FontWeight.bold,
@@ -477,20 +477,20 @@ class _ResetPasswordState extends State<ResetPassword> {
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
+                            horizontal: 10,
+                            vertical: 8,
                           ),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF7F2F3),
                             border: Border.all(color: const Color(0xFFE5DADD)),
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Text(
-                            "Reset links expire after 15 minutes "
-                            "for your account security.",
+                            'Reset links expire after 15 minutes '
+                            'for your account security.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 8,
+                              fontSize: 11.5,
                               color: Colors.black54,
                             ),
                           ),

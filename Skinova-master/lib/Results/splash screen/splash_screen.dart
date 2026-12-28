@@ -82,7 +82,7 @@ class _SplashScreenState extends State<SplashScreen> {
                     const Text(
                       "Skinova",
                       style: TextStyle(
-                        fontSize: 20,
+                        fontSize: 24,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                         letterSpacing: 0.3,
@@ -93,7 +93,7 @@ class _SplashScreenState extends State<SplashScreen> {
                       "Early Skin Lesion & Dermatological\nTriage Assistant",
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 13.5,
                         color: Colors.white,
                         height: 1.5,
                         fontWeight: FontWeight.w400,
@@ -120,7 +120,7 @@ class _SplashScreenState extends State<SplashScreen> {
                     "Preliminary AI screening support - Not a medical diagnosis",
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 8,
+                      fontSize: 11.5,
                       color: Colors.white70,
                       fontWeight: FontWeight.w500,
                     ),

@@ -2,13 +2,16 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_skinova_/Login/login.dart';
+import 'package:flutter_skinova_/Profile/edit_profile.dart';
 import 'package:flutter_skinova_/Register/register.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
+import 'package:flutter_skinova_/providers/profile_provider.dart';
 import 'package:flutter_skinova_/resetpassword/reset_password.dart';
 import 'package:flutter_skinova_/services/api_config.dart';
 import 'package:flutter_skinova_/services/api_service.dart';
 import 'package:flutter_skinova_/services/session_manager.dart';
 import 'package:flutter_skinova_/welcome%20screen/welcome_screen.dart';
+import 'package:provider/provider.dart';
 
 class Profile extends StatefulWidget {
   final bool showBottomNav;
@@ -23,163 +26,26 @@ class _ProfileState extends State<Profile> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  bool assessmentNotification = true;
-  bool followupReminder = true;
-
-  bool shareDataForResearch = false;
-  bool storeImagesInCloud = true;
-  bool allowDoctorReportSharing = true;
-
-  int totalAssessments = 0;
-  int upcomingAppointments = 0;
+  bool? _lastLoggedIn;
 
   @override
   void initState() {
     super.initState();
-    SessionManager.instance.addListener(_onSessionChanged);
-    _syncFromSession();
-    _loadProfile();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lastLoggedIn = SessionManager.instance.isLoggedIn;
+      context.read<ProfileProvider>().loadProfile();
+    });
   }
 
-  @override
-  void dispose() {
-    SessionManager.instance.removeListener(_onSessionChanged);
-    super.dispose();
-  }
+  Future<void> editProfile() async {
+    final session = context.read<SessionManager>();
+    if (!session.isLoggedIn) return;
 
-  void _onSessionChanged() {
-    if (mounted) {
-      _syncFromSession();
-      _loadProfile();
-    }
-  }
-
-  void _syncFromSession() {
-    final user = SessionManager.instance.user;
-    if (user == null) return;
-
-    final notif = user['notificationPreferences'];
-    if (notif is Map) {
-      assessmentNotification = notif['assessmentNotification'] != false;
-      followupReminder = notif['followupReminder'] != false;
-    }
-
-    final privacy = user['privacySettings'];
-    if (privacy is Map) {
-      shareDataForResearch = privacy['shareDataForResearch'] == true;
-      storeImagesInCloud = privacy['storeImagesInCloud'] != false;
-      allowDoctorReportSharing = privacy['allowDoctorReportSharing'] != false;
-    }
-  }
-
-  Future<void> _loadProfile() async {
-    if (!SessionManager.instance.isLoggedIn) {
-      if (mounted) setState(() {});
-      return;
-    }
-
-    try {
-      final res = await ApiService.getProfile();
-      if (!mounted) return;
-      _syncFromSession();
-      final stats = res['stats'];
-      setState(() {
-        if (stats is Map) {
-          totalAssessments =
-              (stats['totalAssessments'] as num?)?.toInt() ?? 0;
-          upcomingAppointments =
-              (stats['upcomingAppointments'] as num?)?.toInt() ?? 0;
-        }
-      });
-    } catch (_) {
-      if (mounted) setState(() {});
-    }
-  }
-
-  void editProfile() {
-    if (!SessionManager.instance.isLoggedIn) return;
-
-    final nameTempController = TextEditingController(
-      text: SessionManager.instance.userName,
-    );
-    final emailTempController = TextEditingController(
-      text: SessionManager.instance.userEmail,
-    );
-    final phoneTempController = TextEditingController(
-      text: (SessionManager.instance.user?['phone'] ?? '').toString(),
-    );
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        bool saving = false;
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return AlertDialog(
-              title: const Text("Edit Profile"),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameTempController,
-                    decoration: const InputDecoration(labelText: "Full name"),
-                  ),
-                  TextField(
-                    controller: emailTempController,
-                    decoration:
-                        const InputDecoration(labelText: "Email address"),
-                  ),
-                  TextField(
-                    controller: phoneTempController,
-                    decoration: const InputDecoration(
-                      labelText: "Phone (optional)",
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: saving ? null : () => Navigator.pop(ctx),
-                  child: const Text("Cancel"),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primaryColor,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          setModalState(() => saving = true);
-                          try {
-                            await ApiService.updateProfile(
-                              fullName: nameTempController.text,
-                              email: emailTempController.text,
-                              phone: phoneTempController.text,
-                            );
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            if (!mounted) return;
-                            setState(() {});
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("Profile updated successfully"),
-                              ),
-                            );
-                          } on ApiException catch (e) {
-                            setModalState(() => saving = false);
-                            if (!mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(e.message)),
-                            );
-                          }
-                        },
-                  child: Text(saving ? "Saving..." : "Save"),
-                ),
-              ],
-            );
-          },
-        );
-      },
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const EditProfileScreen(),
+      ),
     );
   }
 
@@ -187,41 +53,25 @@ class _ProfileState extends State<Profile> {
     bool? assessment,
     bool? followup,
   }) async {
-    final prevAssessment = assessmentNotification;
-    final prevFollowup = followupReminder;
-
-    setState(() {
-      if (assessment != null) assessmentNotification = assessment;
-      if (followup != null) followupReminder = followup;
-    });
-
-    try {
-      await ApiService.updateNotificationPreferences(
-        assessmentNotification: assessment,
-        followupReminder: followup,
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        assessmentNotification = prevAssessment;
-        followupReminder = prevFollowup;
-      });
+    final profileProvider = context.read<ProfileProvider>();
+    final ok = await profileProvider.updateNotifications(
+      assessment: assessment,
+      followup: followup,
+    );
+    if (!ok && mounted && profileProvider.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(content: Text(profileProvider.errorMessage!)),
       );
     }
   }
 
   Future<void> _openMyAppointments() async {
+    final profileProvider = context.read<ProfileProvider>();
     List<Map<String, dynamic>> appts = [];
     try {
-      final res = await ApiService.getAppointments();
-      if (res['appointments'] is List) {
-        appts = (res['appointments'] as List)
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
+      appts = List<Map<String, dynamic>>.from(
+        await profileProvider.loadAppointments(),
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -248,8 +98,8 @@ class _ProfileState extends State<Profile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    "My Appointments",
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    'My Appointments',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   const Divider(height: 14),
                   if (appts.isEmpty)
@@ -257,8 +107,8 @@ class _ProfileState extends State<Profile> {
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
-                          "No appointments booked yet.",
-                          style: TextStyle(fontSize: 10, color: Colors.black54),
+                          'No appointments booked yet.',
+                          style: TextStyle(fontSize: 13, color: Colors.black54),
                         ),
                       ),
                     )
@@ -281,15 +131,15 @@ class _ProfileState extends State<Profile> {
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(
-                              "$docName (${a['visitType']})",
+                              '$docName (${a['visitType']})',
                               style: const TextStyle(
-                                fontSize: 10,
+                                fontSize: 13,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             subtitle: Text(
-                              "${a['appointmentDate']} • ${a['timeSlot']} • ${status.toUpperCase()}",
-                              style: const TextStyle(fontSize: 9),
+                              '${a['appointmentDate']} • ${a['timeSlot']} • ${status.toUpperCase()}',
+                              style: const TextStyle(fontSize: 12),
                             ),
                             trailing: status == 'cancelled'
                                 ? null
@@ -314,12 +164,12 @@ class _ProfileState extends State<Profile> {
                                           );
                                           if (picked == null) return;
                                           final newIso =
-                                              "${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}";
+                                              '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
                                           try {
-                                            final upd = await ApiService
-                                                .updateAppointment(
+                                            final upd = await profileProvider
+                                                .rescheduleAppointment(
                                               id,
-                                              appointmentDate: newIso,
+                                              newIso,
                                             );
                                             setModalState(() {
                                               if (upd['appointment'] is Map) {
@@ -331,8 +181,6 @@ class _ProfileState extends State<Profile> {
                                                 a['appointmentDate'] = newIso;
                                               }
                                             });
-                                            SessionManager.instance
-                                                .notifyDataChanged();
                                           } on ApiException catch (e) {
                                             if (!ctx.mounted) return;
                                             ScaffoldMessenger.of(ctx)
@@ -344,9 +192,9 @@ class _ProfileState extends State<Profile> {
                                           }
                                         },
                                         child: Text(
-                                          "Reschedule",
+                                          'Reschedule',
                                           style: TextStyle(
-                                            fontSize: 9,
+                                            fontSize: 12,
                                             color: primaryColor,
                                           ),
                                         ),
@@ -354,14 +202,11 @@ class _ProfileState extends State<Profile> {
                                       TextButton(
                                         onPressed: () async {
                                           try {
-                                            await ApiService.cancelAppointment(
-                                              id,
-                                            );
+                                            await profileProvider
+                                                .cancelAppointment(id);
                                             setModalState(() {
                                               a['status'] = 'cancelled';
                                             });
-                                            SessionManager.instance
-                                                .notifyDataChanged();
                                           } on ApiException catch (e) {
                                             if (!ctx.mounted) return;
                                             ScaffoldMessenger.of(ctx)
@@ -373,9 +218,9 @@ class _ProfileState extends State<Profile> {
                                           }
                                         },
                                         child: const Text(
-                                          "Cancel",
+                                          'Cancel',
                                           style: TextStyle(
-                                            fontSize: 9,
+                                            fontSize: 12,
                                             color: Color(0xFF9B2638),
                                           ),
                                         ),
@@ -396,9 +241,10 @@ class _ProfileState extends State<Profile> {
   }
 
   void _openPrivacyDialog() {
-    bool localResearch = shareDataForResearch;
-    bool localCloud = storeImagesInCloud;
-    bool localDocShare = allowDoctorReportSharing;
+    final profileProvider = context.read<ProfileProvider>();
+    bool localResearch = profileProvider.shareDataForResearch;
+    bool localCloud = profileProvider.storeImagesInCloud;
+    bool localDocShare = profileProvider.allowDoctorReportSharing;
 
     showDialog(
       context: context,
@@ -407,8 +253,8 @@ class _ProfileState extends State<Profile> {
           builder: (ctx, setModalState) {
             return AlertDialog(
               title: const Text(
-                "Privacy & Data Settings",
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                'Privacy & Data Settings',
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold),
               ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -418,8 +264,8 @@ class _ProfileState extends State<Profile> {
                     contentPadding: EdgeInsets.zero,
                     activeColor: primaryColor,
                     title: const Text(
-                      "Store scan images on server",
-                      style: TextStyle(fontSize: 10),
+                      'Store scan images on server',
+                      style: TextStyle(fontSize: 13),
                     ),
                     value: localCloud,
                     onChanged: (v) => setModalState(() => localCloud = v),
@@ -429,8 +275,8 @@ class _ProfileState extends State<Profile> {
                     contentPadding: EdgeInsets.zero,
                     activeColor: primaryColor,
                     title: const Text(
-                      "Allow sharing AI reports with doctors",
-                      style: TextStyle(fontSize: 10),
+                      'Allow sharing AI reports with doctors',
+                      style: TextStyle(fontSize: 13),
                     ),
                     value: localDocShare,
                     onChanged: (v) => setModalState(() => localDocShare = v),
@@ -440,8 +286,8 @@ class _ProfileState extends State<Profile> {
                     contentPadding: EdgeInsets.zero,
                     activeColor: primaryColor,
                     title: const Text(
-                      "Anonymized research contribution",
-                      style: TextStyle(fontSize: 10),
+                      'Anonymized research contribution',
+                      style: TextStyle(fontSize: 13),
                     ),
                     value: localResearch,
                     onChanged: (v) => setModalState(() => localResearch = v),
@@ -452,7 +298,7 @@ class _ProfileState extends State<Profile> {
                     child: TextButton.icon(
                       onPressed: () async {
                         try {
-                          final exported = await ApiService.exportUserData();
+                          final exported = await profileProvider.exportData();
                           await Clipboard.setData(
                             ClipboardData(
                               text: const JsonEncoder.withIndent('  ')
@@ -463,7 +309,7 @@ class _ProfileState extends State<Profile> {
                           ScaffoldMessenger.of(ctx).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                "Account data JSON copied to clipboard",
+                                'Account data JSON copied to clipboard',
                               ),
                             ),
                           );
@@ -476,12 +322,12 @@ class _ProfileState extends State<Profile> {
                       },
                       icon: Icon(
                         Icons.download_outlined,
-                        size: 14,
+                        size: 16,
                         color: primaryColor,
                       ),
                       label: Text(
-                        "Export personal data (JSON)",
-                        style: TextStyle(fontSize: 9, color: primaryColor),
+                        'Export personal data (JSON)',
+                        style: TextStyle(fontSize: 12.5, color: primaryColor),
                       ),
                     ),
                   ),
@@ -490,7 +336,7 @@ class _ProfileState extends State<Profile> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: const Text("Cancel"),
+                  child: const Text('Cancel'),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
@@ -498,32 +344,25 @@ class _ProfileState extends State<Profile> {
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () async {
-                    try {
-                      await ApiService.updatePrivacySettings(
-                        shareDataForResearch: localResearch,
-                        storeImagesInCloud: localCloud,
-                        allowDoctorReportSharing: localDocShare,
-                      );
-                      setState(() {
-                        shareDataForResearch = localResearch;
-                        storeImagesInCloud = localCloud;
-                        allowDoctorReportSharing = localDocShare;
-                      });
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text("Privacy settings saved"),
+                    final ok = await profileProvider.updatePrivacy(
+                      shareResearch: localResearch,
+                      storeCloud: localCloud,
+                      allowDoctorSharing: localDocShare,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Privacy settings saved'
+                              : (profileProvider.errorMessage ??
+                                  'Unable to save settings'),
                         ),
-                      );
-                    } on ApiException catch (e) {
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(e.message)),
-                      );
-                    }
+                      ),
+                    );
                   },
-                  child: const Text("Save"),
+                  child: const Text('Save'),
                 ),
               ],
             );
@@ -534,17 +373,12 @@ class _ProfileState extends State<Profile> {
   }
 
   Future<void> _openFeedbackDialog() async {
+    final profileProvider = context.read<ProfileProvider>();
     int selectedRating = 5;
     final messageController = TextEditingController();
     List<Map<String, dynamic>> pastFeedback = [];
     try {
-      final res = await ApiService.getMyFeedback();
-      if (res['feedback'] is List) {
-        pastFeedback = (res['feedback'] as List)
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
+      pastFeedback = await profileProvider.getMyFeedback();
     } catch (_) {}
 
     if (!mounted) return;
@@ -557,8 +391,8 @@ class _ProfileState extends State<Profile> {
           builder: (ctx, setModalState) {
             return AlertDialog(
               title: const Text(
-                "Feedback, Rating & Support",
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                'Feedback, Rating & Support',
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold),
               ),
               content: SingleChildScrollView(
                 child: Column(
@@ -579,7 +413,7 @@ class _ProfileState extends State<Profile> {
                                 ? Icons.star
                                 : Icons.star_border,
                             color: const Color(0xFFD49B52),
-                            size: 22,
+                            size: 24,
                           ),
                         );
                       }),
@@ -587,19 +421,19 @@ class _ProfileState extends State<Profile> {
                     TextField(
                       controller: messageController,
                       maxLines: 3,
-                      style: const TextStyle(fontSize: 11),
+                      style: const TextStyle(fontSize: 13.5),
                       decoration: const InputDecoration(
                         hintText:
-                            "Share feedback or describe a support issue...",
+                            'Share feedback or describe a support issue...',
                         border: OutlineInputBorder(),
                       ),
                     ),
                     if (pastFeedback.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       const Text(
-                        "Recent submissions:",
+                        'Recent submissions:',
                         style: TextStyle(
-                          fontSize: 9.5,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -608,9 +442,9 @@ class _ProfileState extends State<Profile> {
                         (f) => Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
-                            "• (${f['rating'] ?? '-'}★) ${f['message']}",
+                            '• (${f['rating'] ?? '-'}★) ${f['message']}',
                             style: const TextStyle(
-                              fontSize: 8.5,
+                              fontSize: 12,
                               color: Colors.black54,
                             ),
                             maxLines: 2,
@@ -625,7 +459,7 @@ class _ProfileState extends State<Profile> {
               actions: [
                 TextButton(
                   onPressed: sending ? null : () => Navigator.pop(ctx),
-                  child: const Text("Cancel"),
+                  child: const Text('Cancel'),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
@@ -638,7 +472,7 @@ class _ProfileState extends State<Profile> {
                           if (messageController.text.trim().isEmpty) return;
                           setModalState(() => sending = true);
                           try {
-                            final res = await ApiService.submitFeedback(
+                            final res = await profileProvider.submitFeedback(
                               rating: selectedRating,
                               message: messageController.text,
                             );
@@ -648,7 +482,7 @@ class _ProfileState extends State<Profile> {
                               SnackBar(
                                 content: Text(
                                   (res['message'] as String?) ??
-                                      "Thank you for your feedback!",
+                                      'Thank you for your feedback!',
                                 ),
                               ),
                             );
@@ -660,7 +494,7 @@ class _ProfileState extends State<Profile> {
                             );
                           }
                         },
-                  child: Text(sending ? "Sending..." : "Submit"),
+                  child: Text(sending ? 'Sending...' : 'Submit'),
                 ),
               ],
             );
@@ -679,24 +513,24 @@ class _ProfileState extends State<Profile> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text(
-          "Backend Server URL",
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          'Backend Server URL',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold),
         ),
         content: TextField(
           controller: controller,
-          style: const TextStyle(fontSize: 11),
+          style: const TextStyle(fontSize: 13.5),
           decoration: const InputDecoration(
-            labelText: "Server Origin",
-            hintText: "http://192.168.1.10:5000",
+            labelText: 'Server Origin',
+            hintText: 'http://192.168.1.10:5000',
           ),
         ),
         actions: [
           TextButton(
             onPressed: () async {
-              await SessionManager.instance.setCustomServerOrigin(null);
+              await context.read<SessionManager>().setCustomServerOrigin(null);
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text("Default"),
+            child: const Text('Default'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -704,12 +538,12 @@ class _ProfileState extends State<Profile> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              await SessionManager.instance.setCustomServerOrigin(
-                controller.text,
-              );
+              await context.read<SessionManager>().setCustomServerOrigin(
+                    controller.text,
+                  );
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text("Save"),
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -721,6 +555,7 @@ class _ProfileState extends State<Profile> {
     String message,
     String action,
   ) {
+    final profileProvider = context.read<ProfileProvider>();
     showDialog(
       context: context,
       builder: (ctx) {
@@ -730,14 +565,14 @@ class _ProfileState extends State<Profile> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text("Cancel"),
+              child: const Text('Cancel'),
             ),
             TextButton(
               onPressed: () async {
                 Navigator.pop(ctx);
 
-                if (action == "Sign Out") {
-                  await ApiService.logout();
+                if (action == 'Sign Out') {
+                  await profileProvider.logout();
                   if (!mounted) return;
                   Navigator.pushAndRemoveUntil(
                     context,
@@ -747,14 +582,14 @@ class _ProfileState extends State<Profile> {
                   return;
                 }
 
-                if (action == "Delete") {
+                if (action == 'Delete') {
                   try {
-                    final res = await ApiService.deleteAccount();
+                    final res = await profileProvider.deleteAccount();
                     if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          (res['message'] as String?) ?? "Account deleted",
+                          (res['message'] as String?) ?? 'Account deleted',
                         ),
                       ),
                     );
@@ -785,27 +620,27 @@ class _ProfileState extends State<Profile> {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 13),
         child: Row(
           children: [
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(fontSize: 10, color: Colors.black87),
+                style: const TextStyle(fontSize: 13, color: Colors.black87),
               ),
             ),
             if (trailingText != null) ...[
               Text(
                 trailingText,
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.bold,
                   color: primaryColor,
                 ),
               ),
               const SizedBox(width: 4),
             ],
-            const Icon(Icons.chevron_right, size: 16, color: Colors.black54),
+            const Icon(Icons.chevron_right, size: 19, color: Colors.black54),
           ],
         ),
       ),
@@ -819,7 +654,7 @@ class _ProfileState extends State<Profile> {
     Function(bool) onChanged,
   ) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
       child: Row(
         children: [
           Expanded(
@@ -829,14 +664,14 @@ class _ProfileState extends State<Profile> {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: const TextStyle(fontSize: 8, color: Colors.black54),
+                  style: const TextStyle(fontSize: 11.5, color: Colors.black54),
                 ),
               ],
             ),
@@ -846,7 +681,7 @@ class _ProfileState extends State<Profile> {
             child: Icon(
               value ? Icons.check_circle : Icons.radio_button_unchecked,
               color: value ? primaryColor : Colors.grey,
-              size: 15,
+              size: 19,
             ),
           ),
         ],
@@ -856,11 +691,11 @@ class _ProfileState extends State<Profile> {
 
   Widget sectionHeading(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Text(
         title,
         style: const TextStyle(
-          fontSize: 10,
+          fontSize: 13.5,
           fontWeight: FontWeight.bold,
           color: Colors.black87,
         ),
@@ -870,18 +705,29 @@ class _ProfileState extends State<Profile> {
 
   @override
   Widget build(BuildContext context) {
-    final loggedIn = SessionManager.instance.isLoggedIn;
+    final session = context.watch<SessionManager>();
+    final profileProvider = context.watch<ProfileProvider>();
+    final loggedIn = session.isLoggedIn;
+
+    if (_lastLoggedIn != null && _lastLoggedIn != loggedIn) {
+      _lastLoggedIn = loggedIn;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.read<ProfileProvider>().loadProfile();
+        }
+      });
+    }
 
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
         child: RefreshIndicator(
           color: primaryColor,
-          onRefresh: _loadProfile,
+          onRefresh: () => context.read<ProfileProvider>().loadProfile(),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -889,9 +735,9 @@ class _ProfileState extends State<Profile> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        "My Profile",
+                        'My Profile',
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: 17.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -899,7 +745,7 @@ class _ProfileState extends State<Profile> {
                         OutlinedButton(
                           onPressed: editProfile,
                           style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 25),
+                            minimumSize: const Size(0, 30),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             side: const BorderSide(color: Color(0xFFE5DDDF)),
                             shape: RoundedRectangleBorder(
@@ -907,14 +753,16 @@ class _ProfileState extends State<Profile> {
                             ),
                           ),
                           child: const Text(
-                            "Edit Profile",
-                            style:
-                                TextStyle(fontSize: 8, color: Colors.black87),
+                            'Edit Profile',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.black87,
+                            ),
                           ),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   if (!loggedIn) ...[
                     Container(
                       width: double.infinity,
@@ -928,17 +776,17 @@ class _ProfileState extends State<Profile> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            "Sign in to your Skinova account",
+                            'Sign in to your Skinova account',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          const SizedBox(height: 5),
+                          const SizedBox(height: 6),
                           const Text(
-                            "Save skin assessments, manage follow-up reminders, and book dermatologist visits.",
+                            'Save skin assessments, manage follow-up reminders, and book dermatologist visits.',
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 12.5,
                               color: Colors.black54,
                               height: 1.4,
                             ),
@@ -961,8 +809,8 @@ class _ProfileState extends State<Profile> {
                                     );
                                   },
                                   child: const Text(
-                                    "Sign In",
-                                    style: TextStyle(fontSize: 10),
+                                    'Sign In',
+                                    style: TextStyle(fontSize: 13),
                                   ),
                                 ),
                               ),
@@ -978,9 +826,9 @@ class _ProfileState extends State<Profile> {
                                     );
                                   },
                                   child: Text(
-                                    "Create Account",
+                                    'Create Account',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 13,
                                       color: primaryColor,
                                     ),
                                   ),
@@ -999,14 +847,14 @@ class _ProfileState extends State<Profile> {
                         border: Border.all(color: const Color(0xFFE5DDDF)),
                       ),
                       child: accountOption(
-                        "Backend server URL (${ApiConfig.serverOrigin})",
+                        'Backend server URL (${ApiConfig.serverOrigin})',
                         _openServerUrlDialog,
                       ),
                     ),
                   ] else ...[
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(15),
@@ -1015,39 +863,39 @@ class _ProfileState extends State<Profile> {
                       child: Row(
                         children: [
                           CircleAvatar(
-                            radius: 17,
+                            radius: 21,
                             backgroundColor: const Color(0xFFE8DDE1),
                             child: Icon(
                               Icons.person,
                               color: primaryColor,
-                              size: 22,
+                              size: 25,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 11),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  SessionManager.instance.userName,
+                                  session.userName,
                                   style: const TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  SessionManager.instance.userEmail,
+                                  session.userEmail,
                                   style: const TextStyle(
-                                    fontSize: 8,
+                                    fontSize: 12,
                                     color: Colors.black54,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  "$totalAssessments scans  •  $upcomingAppointments upcoming visits",
+                                  '${profileProvider.totalAssessments} scans  •  ${profileProvider.upcomingAppointments} upcoming visits',
                                   style: TextStyle(
-                                    fontSize: 8,
+                                    fontSize: 12,
                                     color: primaryColor,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1070,26 +918,26 @@ class _ProfileState extends State<Profile> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 9),
-                            child: sectionHeading("Notifications & Reminders"),
+                            padding: const EdgeInsets.symmetric(horizontal: 11),
+                            child: sectionHeading('Notifications & Reminders'),
                           ),
                           notificationOption(
-                            "Assessment completion",
-                            "Notify when AI results are ready",
-                            assessmentNotification,
+                            'Assessment completion',
+                            'Notify when AI results are ready',
+                            profileProvider.assessmentNotification,
                             (value) =>
                                 _toggleNotificationPref(assessment: value),
                           ),
                           const Divider(
                             height: 1,
-                            indent: 9,
-                            endIndent: 9,
+                            indent: 11,
+                            endIndent: 11,
                             color: Color(0xFFEAE3E5),
                           ),
                           notificationOption(
-                            "Follow-up reminders",
-                            "30-day mole re-check alerts",
-                            followupReminder,
+                            'Follow-up reminders',
+                            '30-day mole re-check alerts',
+                            profileProvider.followupReminder,
                             (value) => _toggleNotificationPref(followup: value),
                           ),
                         ],
@@ -1107,24 +955,25 @@ class _ProfileState extends State<Profile> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 9),
-                            child: sectionHeading("Account & Support"),
+                            padding: const EdgeInsets.symmetric(horizontal: 11),
+                            child: sectionHeading('Account & Support'),
                           ),
                           accountOption(
-                            "My booked appointments",
+                            'My booked appointments',
                             _openMyAppointments,
-                            trailingText: upcomingAppointments > 0
-                                ? "$upcomingAppointments"
-                                : null,
+                            trailingText:
+                                profileProvider.upcomingAppointments > 0
+                                    ? '${profileProvider.upcomingAppointments}'
+                                    : null,
                           ),
                           const Divider(
                             height: 1,
-                            indent: 9,
-                            endIndent: 9,
+                            indent: 11,
+                            endIndent: 11,
                             color: Color(0xFFEAE3E5),
                           ),
                           accountOption(
-                            "Change password",
+                            'Change password',
                             () {
                               Navigator.push(
                                 context,
@@ -1138,32 +987,32 @@ class _ProfileState extends State<Profile> {
                           ),
                           const Divider(
                             height: 1,
-                            indent: 9,
-                            endIndent: 9,
+                            indent: 11,
+                            endIndent: 11,
                             color: Color(0xFFEAE3E5),
                           ),
                           accountOption(
-                            "Privacy & data settings",
+                            'Privacy & data settings',
                             _openPrivacyDialog,
                           ),
                           const Divider(
                             height: 1,
-                            indent: 9,
-                            endIndent: 9,
+                            indent: 11,
+                            endIndent: 11,
                             color: Color(0xFFEAE3E5),
                           ),
                           accountOption(
-                            "Feedback, rating & support",
+                            'Feedback, rating & support',
                             _openFeedbackDialog,
                           ),
                           const Divider(
                             height: 1,
-                            indent: 9,
-                            endIndent: 9,
+                            indent: 11,
+                            endIndent: 11,
                             color: Color(0xFFEAE3E5),
                           ),
                           accountOption(
-                            "Backend server URL",
+                            'Backend server URL',
                             _openServerUrlDialog,
                           ),
                         ],
@@ -1172,7 +1021,7 @@ class _ProfileState extends State<Profile> {
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         border: Border.all(color: const Color(0xFFE5DDDF)),
@@ -1181,19 +1030,19 @@ class _ProfileState extends State<Profile> {
                         children: [
                           SizedBox(
                             width: double.infinity,
-                            height: 32,
+                            height: 38,
                             child: OutlinedButton.icon(
                               onPressed: () {
                                 showConfirmation(
-                                  "Sign Out",
-                                  "Are you sure you want to sign out?",
-                                  "Sign Out",
+                                  'Sign Out',
+                                  'Are you sure you want to sign out?',
+                                  'Sign Out',
                                 );
                               },
-                              icon: const Icon(Icons.logout, size: 12),
+                              icon: const Icon(Icons.logout, size: 16),
                               label: const Text(
-                                "Sign Out",
-                                style: TextStyle(fontSize: 9),
+                                'Sign Out',
+                                style: TextStyle(fontSize: 12.5),
                               ),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: Colors.black87,
@@ -1210,17 +1059,17 @@ class _ProfileState extends State<Profile> {
                           TextButton(
                             onPressed: () {
                               showConfirmation(
-                                "Delete Account",
-                                "Are you sure you want to delete your "
-                                "Skinova account? This action cannot "
-                                "be undone.",
-                                "Delete",
+                                'Delete Account',
+                                'Are you sure you want to delete your '
+                                    'Skinova account? This action cannot '
+                                    'be undone.',
+                                'Delete',
                               );
                             },
                             child: const Text(
-                              "Delete Account",
+                              'Delete Account',
                               style: TextStyle(
-                                fontSize: 8,
+                                fontSize: 12,
                                 color: Color(0xFF9B2638),
                               ),
                             ),

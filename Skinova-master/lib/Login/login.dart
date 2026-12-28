@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_skinova_/Register/register.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
+import 'package:flutter_skinova_/providers/auth_provider.dart';
 import 'package:flutter_skinova_/resetpassword/reset_password.dart';
 import 'package:flutter_skinova_/services/api_config.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
 import 'package:flutter_skinova_/services/session_manager.dart';
+import 'package:provider/provider.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -20,7 +21,6 @@ class _LoginState extends State<Login> {
   final formkey = GlobalKey<FormState>();
 
   bool isPasswordVisible = false;
-  bool isLoading = false;
 
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
@@ -33,39 +33,28 @@ class _LoginState extends State<Login> {
   }
 
   Future<void> loginUser() async {
-    if (!formkey.currentState!.validate() || isLoading) return;
+    final auth = context.read<AuthProvider>();
+    if (!formkey.currentState!.validate() || auth.isLoading) return;
 
-    setState(() {
-      isLoading = true;
-    });
+    final res = await auth.login(
+      email: emailcontroller.text,
+      password: passwordcontroller.text,
+    );
 
-    try {
-      await ApiService.login(
-        email: emailcontroller.text,
-        password: passwordcontroller.text,
-      );
-
-      if (!mounted) return;
+    if (!mounted) return;
+    if (res != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Signed in successfully")),
+        const SnackBar(content: Text('Signed in successfully')),
       );
-
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (context) => const MainNavigation()),
         (route) => false,
       );
-    } on ApiException catch (e) {
-      if (!mounted) return;
+    } else if (auth.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(content: Text(auth.errorMessage!)),
       );
-    } finally {
-      if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
-      }
     }
   }
 
@@ -78,24 +67,24 @@ class _LoginState extends State<Login> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text(
-          "Backend Server URL",
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          'Backend Server URL',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              "Default: http://10.0.2.2:5000 (Android emulator) or http://localhost:5000 (Desktop/Web/iOS).",
-              style: TextStyle(fontSize: 10, color: Colors.black54),
+              'Default: http://10.0.2.2:5000 (Android emulator) or http://localhost:5000 (Desktop/Web/iOS).',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: controller,
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: 13.5),
               decoration: const InputDecoration(
-                labelText: "Server Origin",
-                hintText: "http://192.168.1.10:5000",
+                labelText: 'Server Origin',
+                hintText: 'http://192.168.1.10:5000',
               ),
             ),
           ],
@@ -103,10 +92,10 @@ class _LoginState extends State<Login> {
         actions: [
           TextButton(
             onPressed: () async {
-              await SessionManager.instance.setCustomServerOrigin(null);
+              await context.read<SessionManager>().setCustomServerOrigin(null);
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text("Reset Default"),
+            child: const Text('Reset Default'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -114,12 +103,12 @@ class _LoginState extends State<Login> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
-              await SessionManager.instance.setCustomServerOrigin(
-                controller.text,
-              );
+              await context.read<SessionManager>().setCustomServerOrigin(
+                    controller.text,
+                  );
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text("Save"),
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -128,6 +117,8 @@ class _LoginState extends State<Login> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
@@ -148,8 +139,8 @@ class _LoginState extends State<Login> {
                         Row(
                           children: [
                             Container(
-                              height: 26,
-                              width: 26,
+                              height: 28,
+                              width: 28,
                               decoration: BoxDecoration(
                                 color: primaryColor,
                                 borderRadius: BorderRadius.circular(8),
@@ -157,25 +148,25 @@ class _LoginState extends State<Login> {
                               child: const Icon(
                                 Icons.health_and_safety,
                                 color: Colors.white,
-                                size: 19,
+                                size: 20,
                               ),
                             ),
                             const SizedBox(width: 8),
                             const Text(
-                              "Skinova",
+                              'Skinova',
                               style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w600,
                                 color: Colors.black87,
                               ),
                             ),
                             const Spacer(),
                             IconButton(
-                              tooltip: "Server URL",
+                              tooltip: 'Server URL',
                               onPressed: _configureServerDialog,
                               icon: const Icon(
                                 Icons.dns_outlined,
-                                size: 17,
+                                size: 20,
                                 color: Colors.black54,
                               ),
                             ),
@@ -183,26 +174,26 @@ class _LoginState extends State<Login> {
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          "Welcome back",
+                          'Welcome back',
                           style: TextStyle(
-                            fontSize: 20,
+                            fontSize: 22,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF191919),
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         const Text(
-                          "Sign in to access your skin assessments, "
-                          "follow-up reminders, and triage history.",
+                          'Sign in to access your skin assessments, '
+                          'follow-up reminders, and triage history.',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 13,
                             color: Colors.black54,
                             height: 1.5,
                           ),
                         ),
-                        const SizedBox(height: 65),
+                        const SizedBox(height: 48),
                         Container(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(20),
@@ -214,21 +205,21 @@ class _LoginState extends State<Login> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  "Email address",
+                                  'Email address',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                const SizedBox(height: 5),
+                                const SizedBox(height: 6),
                                 TextFormField(
                                   controller: emailcontroller,
                                   keyboardType: TextInputType.emailAddress,
-                                  style: const TextStyle(fontSize: 11),
+                                  style: const TextStyle(fontSize: 13.5),
                                   decoration: InputDecoration(
-                                    hintText: "maya.patel@example.org",
+                                    hintText: 'maya.patel@example.org',
                                     hintStyle: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 12.5,
                                       color: Colors.black54,
                                     ),
                                     filled: true,
@@ -258,25 +249,25 @@ class _LoginState extends State<Login> {
                                   ),
                                   validator: (value) {
                                     if (value == null || value.isEmpty) {
-                                      return "Please enter your email";
+                                      return 'Please enter your email';
                                     }
                                     if (!RegExp(
                                       r'^[^@]+@[^@]+\.[^@]+',
                                     ).hasMatch(value)) {
-                                      return "Enter a valid email address";
+                                      return 'Enter a valid email address';
                                     }
                                     return null;
                                   },
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 12),
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     const Text(
-                                      "Password",
+                                      'Password',
                                       style: TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -291,9 +282,9 @@ class _LoginState extends State<Login> {
                                         );
                                       },
                                       child: Text(
-                                        "Forgot password?",
+                                        'Forgot password?',
                                         style: TextStyle(
-                                          fontSize: 9,
+                                          fontSize: 12.5,
                                           fontWeight: FontWeight.bold,
                                           color: primaryColor,
                                         ),
@@ -301,15 +292,15 @@ class _LoginState extends State<Login> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 5),
+                                const SizedBox(height: 6),
                                 TextFormField(
                                   controller: passwordcontroller,
                                   obscureText: !isPasswordVisible,
-                                  style: const TextStyle(fontSize: 11),
+                                  style: const TextStyle(fontSize: 13.5),
                                   decoration: InputDecoration(
-                                    hintText: "Enter your password",
+                                    hintText: 'Enter your password',
                                     hintStyle: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 12.5,
                                       color: Colors.black54,
                                     ),
                                     filled: true,
@@ -329,7 +320,7 @@ class _LoginState extends State<Login> {
                                         isPasswordVisible
                                             ? Icons.visibility
                                             : Icons.visibility_off,
-                                        size: 17,
+                                        size: 19,
                                         color: Colors.black54,
                                       ),
                                     ),
@@ -354,20 +345,20 @@ class _LoginState extends State<Login> {
                                   ),
                                   validator: (value) {
                                     if (value == null || value.isEmpty) {
-                                      return "Please enter your password";
+                                      return 'Please enter your password';
                                     }
                                     if (value.length < 6) {
-                                      return "Password must contain at least 6 characters";
+                                      return 'Password must contain at least 6 characters';
                                     }
                                     return null;
                                   },
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                                 SizedBox(
                                   width: double.infinity,
-                                  height: 42,
+                                  height: 44,
                                   child: ElevatedButton(
-                                    onPressed: isLoading ? null : loginUser,
+                                    onPressed: auth.isLoading ? null : loginUser,
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: primaryColor,
                                       foregroundColor: Colors.white,
@@ -376,7 +367,7 @@ class _LoginState extends State<Login> {
                                       ),
                                       elevation: 0,
                                     ),
-                                    child: isLoading
+                                    child: auth.isLoading
                                         ? const SizedBox(
                                             height: 18,
                                             width: 18,
@@ -386,15 +377,15 @@ class _LoginState extends State<Login> {
                                             ),
                                           )
                                         : const Text(
-                                            "Sign In",
+                                            'Sign In',
                                             style: TextStyle(
-                                              fontSize: 11,
+                                              fontSize: 14,
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),
                                   ),
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 12),
                                 Center(
                                   child: GestureDetector(
                                     onTap: () {
@@ -409,15 +400,15 @@ class _LoginState extends State<Login> {
                                     child: RichText(
                                       text: TextSpan(
                                         style: const TextStyle(
-                                          fontSize: 10,
+                                          fontSize: 12.5,
                                           color: Colors.black54,
                                         ),
                                         children: [
                                           const TextSpan(
-                                            text: "New to Skinova? ",
+                                            text: 'New to Skinova? ',
                                           ),
                                           TextSpan(
-                                            text: "Create account",
+                                            text: 'Create account',
                                             style: TextStyle(
                                               color: primaryColor,
                                               fontWeight: FontWeight.bold,
@@ -433,7 +424,7 @@ class _LoginState extends State<Login> {
                           ),
                         ),
                         const Spacer(),
-                        const SizedBox(height: 50),
+                        const SizedBox(height: 36),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
@@ -451,16 +442,16 @@ class _LoginState extends State<Login> {
                               Icon(
                                 Icons.shield_outlined,
                                 color: primaryColor,
-                                size: 15,
+                                size: 17,
                               ),
                               const SizedBox(width: 9),
                               const Expanded(
                                 child: Text(
-                                  "Screening support only: Skinova provides "
-                                  "preliminary AI skin triage, not a medical "
-                                  "diagnosis.",
+                                  'Screening support only: Skinova provides '
+                                  'preliminary AI skin triage, not a medical '
+                                  'diagnosis.',
                                   style: TextStyle(
-                                    fontSize: 9,
+                                    fontSize: 12,
                                     color: Colors.black87,
                                     height: 1.5,
                                   ),

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_skinova_/Doctors/doctors.dart';
 import 'package:flutter_skinova_/Login/login.dart';
 import 'package:flutter_skinova_/Results/results.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
+import 'package:flutter_skinova_/providers/home_provider.dart';
 import 'package:flutter_skinova_/services/api_service.dart';
 import 'package:flutter_skinova_/services/session_manager.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
 class HomePage extends StatefulWidget {
   final bool showBottomNav;
@@ -25,66 +27,19 @@ class _HomePageState extends State<HomePage> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  String greeting = "Good morning,";
-  int unreadNotificationsCount = 0;
-  Map<String, dynamic>? recentAssessment;
-  Map<String, dynamic>? dailySkinTip;
-  bool isLoading = true;
+  bool? _lastLoggedIn;
 
   @override
   void initState() {
     super.initState();
-    SessionManager.instance.addListener(_onSessionChanged);
-    _loadDashboard();
-  }
-
-  @override
-  void dispose() {
-    SessionManager.instance.removeListener(_onSessionChanged);
-    super.dispose();
-  }
-
-  void _onSessionChanged() {
-    if (mounted) {
-      setState(() {});
-      _loadDashboard();
-    }
-  }
-
-  Future<void> _loadDashboard() async {
-    try {
-      final data = await ApiService.getHomeDashboard();
-      if (!mounted) return;
-      setState(() {
-        greeting = (data['greeting'] as String?) ?? _computeLocalGreeting();
-        unreadNotificationsCount =
-            (data['unreadNotificationsCount'] as num?)?.toInt() ?? 0;
-        recentAssessment = data['recentAssessment'] is Map
-            ? Map<String, dynamic>.from(data['recentAssessment'] as Map)
-            : null;
-        dailySkinTip = data['dailySkinTip'] is Map
-            ? Map<String, dynamic>.from(data['dailySkinTip'] as Map)
-            : null;
-        isLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        greeting = _computeLocalGreeting();
-        isLoading = false;
-      });
-    }
-  }
-
-  String _computeLocalGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return "Good morning,";
-    if (hour < 17) return "Good afternoon,";
-    return "Good evening,";
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lastLoggedIn = SessionManager.instance.isLoggedIn;
+      context.read<HomeProvider>().loadDashboard();
+    });
   }
 
   String _formatDate(dynamic rawDate) {
-    if (rawDate == null) return "";
+    if (rawDate == null) return '';
     final parsed = DateTime.tryParse(rawDate.toString());
     if (parsed == null) return rawDate.toString();
     return DateFormat('MMM d, yyyy').format(parsed.toLocal());
@@ -118,12 +73,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openNotificationsSheet() async {
-    if (!SessionManager.instance.isLoggedIn) {
+    final session = context.read<SessionManager>();
+    final homeProvider = context.read<HomeProvider>();
+
+    if (!session.isLoggedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text("Sign in to view your notifications"),
+          content: const Text('Sign in to view your notifications'),
           action: SnackBarAction(
-            label: "Sign In",
+            label: 'Sign In',
             onPressed: () {
               Navigator.push(
                 context,
@@ -138,13 +96,9 @@ class _HomePageState extends State<HomePage> {
 
     List<Map<String, dynamic>> notifications = [];
     try {
-      final res = await ApiService.getNotifications();
-      if (res['notifications'] is List) {
-        notifications = (res['notifications'] as List)
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
+      notifications = List<Map<String, dynamic>>.from(
+        await homeProvider.loadNotifications(),
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -173,16 +127,16 @@ class _HomePageState extends State<HomePage> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        "Notifications",
+                        'Notifications',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       if (notifications.isNotEmpty)
                         TextButton(
                           onPressed: () async {
-                            await ApiService.markAllNotificationsRead();
+                            await homeProvider.markAllNotificationsRead();
                             setModalState(() {
                               for (final item in notifications) {
                                 item['isRead'] = true;
@@ -190,8 +144,11 @@ class _HomePageState extends State<HomePage> {
                             });
                           },
                           child: Text(
-                            "Mark all read",
-                            style: TextStyle(fontSize: 10, color: primaryColor),
+                            'Mark all read',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: primaryColor,
+                            ),
                           ),
                         ),
                     ],
@@ -201,8 +158,8 @@ class _HomePageState extends State<HomePage> {
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 28),
                       child: Text(
-                        "No notifications yet.",
-                        style: TextStyle(fontSize: 10, color: Colors.black54),
+                        'No notifications yet.',
+                        style: TextStyle(fontSize: 13, color: Colors.black54),
                       ),
                     )
                   else
@@ -223,12 +180,12 @@ class _HomePageState extends State<HomePage> {
                                   ? Icons.notifications_none
                                   : Icons.notifications_active,
                               color: isRead ? Colors.black45 : primaryColor,
-                              size: 18,
+                              size: 20,
                             ),
                             title: Text(
                               (item['title'] ?? 'Notification').toString(),
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 13,
                                 fontWeight: isRead
                                     ? FontWeight.normal
                                     : FontWeight.bold,
@@ -236,13 +193,13 @@ class _HomePageState extends State<HomePage> {
                             ),
                             subtitle: Text(
                               (item['message'] ?? '').toString(),
-                              style: const TextStyle(fontSize: 9),
+                              style: const TextStyle(fontSize: 12),
                             ),
                             trailing: IconButton(
-                              icon: const Icon(Icons.close, size: 15),
+                              icon: const Icon(Icons.close, size: 17),
                               onPressed: () async {
                                 if (id.isNotEmpty) {
-                                  await ApiService.deleteNotification(id);
+                                  await homeProvider.deleteNotification(id);
                                   setModalState(() {
                                     notifications.removeAt(idx);
                                   });
@@ -269,7 +226,9 @@ class _HomePageState extends State<HomePage> {
       },
     );
 
-    _loadDashboard();
+    if (mounted) {
+      context.read<HomeProvider>().loadDashboard();
+    }
   }
 
   Widget sectionTitle(
@@ -283,7 +242,7 @@ class _HomePageState extends State<HomePage> {
         Text(
           title,
           style: const TextStyle(
-            fontSize: 11,
+            fontSize: 14.5,
             fontWeight: FontWeight.bold,
             color: Colors.black87,
           ),
@@ -294,7 +253,7 @@ class _HomePageState extends State<HomePage> {
             child: Text(
               action,
               style: TextStyle(
-                fontSize: 8,
+                fontSize: 12,
                 color: primaryColor,
                 fontWeight: FontWeight.bold,
               ),
@@ -304,11 +263,14 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildRecentAssessmentCard() {
+  Widget _buildRecentAssessmentCard(
+    Map<String, dynamic>? recentAssessment,
+    bool isLoggedIn,
+  ) {
     if (recentAssessment == null) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
@@ -318,34 +280,34 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              "No assessments saved yet",
-              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+              'No assessments saved yet',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 5),
             Text(
-              SessionManager.instance.isLoggedIn
-                  ? "Capture or upload a skin lesion image to generate your first AI screening & Grad-CAM report."
-                  : "Sign in and capture a lesion photo to track your skin assessments and follow-up dates.",
+              isLoggedIn
+                  ? 'Capture or upload a skin lesion image to generate your first AI screening & Grad-CAM report.'
+                  : 'Sign in and capture a lesion photo to track your skin assessments and follow-up dates.',
               style: const TextStyle(
-                fontSize: 8,
+                fontSize: 12,
                 color: Colors.black54,
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             OutlinedButton(
               onPressed: () => selectTab(1),
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 26),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 side: const BorderSide(color: Color(0xFFE5DDDF)),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
               ),
               child: Text(
-                "Run First Scan",
-                style: TextStyle(fontSize: 8, color: primaryColor),
+                'Run First Scan',
+                style: TextStyle(fontSize: 12, color: primaryColor),
               ),
             ),
           ],
@@ -353,20 +315,18 @@ class _HomePageState extends State<HomePage> {
       );
     }
 
-    final item = recentAssessment!;
+    final item = recentAssessment;
     final risk = (item['riskLevel'] ?? 'Low Risk').toString();
-    final confidence = (item['confidenceScore'] ?? 80).toString();
+    final confidence = (item['confidenceScore'] ?? '--').toString();
     final title = (item['title'] ?? 'Skin Assessment').toString();
     final location = (item['location'] ?? '').toString();
     final assessedDate = _formatDate(item['assessedAt'] ?? item['createdAt']);
     final followUpDate = _formatDate(item['nextFollowUpDate']);
-    final recommendation = (item['recommendation'] ??
-            'Routine monitoring recommended. Consult a dermatologist if the lesion changes.')
-        .toString();
+    final recommendation = (item['recommendation'] ?? '').toString();
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -381,10 +341,10 @@ class _HomePageState extends State<HomePage> {
               Expanded(
                 child: Text(
                   location.isNotEmpty && location != 'Unspecified area'
-                      ? "$location • $title"
+                      ? '$location • $title'
                       : title,
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.bold,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -392,19 +352,19 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(width: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: _riskBgColor(risk),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.circle, size: 5, color: _riskTextColor(risk)),
-                    const SizedBox(width: 4),
+                    Icon(Icons.circle, size: 6, color: _riskTextColor(risk)),
+                    const SizedBox(width: 5),
                     Text(
                       risk,
                       style: TextStyle(
-                        fontSize: 7,
+                        fontSize: 11,
                         color: _riskTextColor(risk),
                         fontWeight: FontWeight.bold,
                       ),
@@ -416,29 +376,31 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(height: 4),
           Text(
-            "$assessedDate  •  $confidence% confidence",
-            style: const TextStyle(fontSize: 8, color: Colors.black54),
+            '$assessedDate  •  $confidence% confidence',
+            style: const TextStyle(fontSize: 12, color: Colors.black54),
           ),
-          const SizedBox(height: 8),
-          Text(
-            recommendation,
-            style: const TextStyle(
-              fontSize: 8,
-              color: Colors.black87,
-              height: 1.5,
+          if (recommendation.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              recommendation,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.black87,
+                height: 1.5,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 9),
           const Divider(height: 1, color: Color(0xFFEAE3E5)),
-          const SizedBox(height: 7),
+          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
                 followUpDate.isNotEmpty
-                    ? "Next follow-up: $followUpDate"
-                    : "Monitor regularly",
-                style: const TextStyle(fontSize: 7, color: Colors.black54),
+                    ? 'Next follow-up: $followUpDate'
+                    : 'Monitor regularly',
+                style: const TextStyle(fontSize: 11.5, color: Colors.black54),
               ),
               OutlinedButton(
                 onPressed: () async {
@@ -448,19 +410,21 @@ class _HomePageState extends State<HomePage> {
                       builder: (context) => Results(assessment: item),
                     ),
                   );
-                  _loadDashboard();
+                  if (mounted) {
+                    context.read<HomeProvider>().loadDashboard();
+                  }
                 },
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 25),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   side: const BorderSide(color: Color(0xFFE5DDDF)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15),
                   ),
                 ),
                 child: Text(
-                  "View Analysis",
-                  style: TextStyle(fontSize: 8, color: primaryColor),
+                  'View Analysis',
+                  style: TextStyle(fontSize: 12, color: primaryColor),
                 ),
               ),
             ],
@@ -472,21 +436,32 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final tipTitle =
-        (dailySkinTip?['title'] as String?) ?? "Daily broad-spectrum SPF";
-    final tipDescription = (dailySkinTip?['description'] as String?) ??
-        "Apply SPF 30+ every morning, even on overcast days, and reapply every two hours outdoors.";
+    final session = context.watch<SessionManager>();
+    final home = context.watch<HomeProvider>();
+
+    if (_lastLoggedIn != null && _lastLoggedIn != session.isLoggedIn) {
+      _lastLoggedIn = session.isLoggedIn;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.read<HomeProvider>().loadDashboard();
+        }
+      });
+    }
+
+    final dailyTip = home.dailySkinTip;
+    final tipTitle = (dailyTip?['title'] ?? '').toString();
+    final tipDescription = (dailyTip?['description'] ?? '').toString();
 
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
         child: RefreshIndicator(
           color: primaryColor,
-          onRefresh: _loadDashboard,
+          onRefresh: () => context.read<HomeProvider>().loadDashboard(),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -496,29 +471,29 @@ class _HomePageState extends State<HomePage> {
                       Row(
                         children: [
                           const CircleAvatar(
-                            radius: 12,
+                            radius: 16,
                             backgroundColor: Color(0xFFE8DDE1),
                             child: Icon(
                               Icons.person,
-                              size: 17,
+                              size: 20,
                               color: Color(0xFF451329),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 9),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                greeting,
+                                home.greeting,
                                 style: const TextStyle(
-                                  fontSize: 8,
+                                  fontSize: 12,
                                   color: Colors.black54,
                                 ),
                               ),
                               Text(
-                                SessionManager.instance.userName,
+                                session.userName,
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -530,8 +505,8 @@ class _HomePageState extends State<HomePage> {
                         clipBehavior: Clip.none,
                         children: [
                           Container(
-                            height: 30,
-                            width: 30,
+                            height: 36,
+                            width: 36,
                             decoration: BoxDecoration(
                               color: Colors.white,
                               shape: BoxShape.circle,
@@ -544,27 +519,27 @@ class _HomePageState extends State<HomePage> {
                               onPressed: _openNotificationsSheet,
                               icon: const Icon(
                                 Icons.notifications_none,
-                                size: 17,
+                                size: 20,
                               ),
                             ),
                           ),
-                          if (unreadNotificationsCount > 0)
+                          if (home.unreadNotificationsCount > 0)
                             Positioned(
                               right: 0,
                               top: 0,
                               child: Container(
-                                padding: const EdgeInsets.all(3),
+                                padding: const EdgeInsets.all(4),
                                 decoration: const BoxDecoration(
                                   color: Color(0xFF9B2638),
                                   shape: BoxShape.circle,
                                 ),
                                 child: Text(
-                                  unreadNotificationsCount > 9
-                                      ? "9+"
-                                      : "$unreadNotificationsCount",
+                                  home.unreadNotificationsCount > 9
+                                      ? '9+'
+                                      : '${home.unreadNotificationsCount}',
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 7,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -574,13 +549,13 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 11),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(9),
+                    padding: const EdgeInsets.all(11),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF7F2F3),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: const Color(0xFFE5DADD)),
                     ),
                     child: Row(
@@ -589,15 +564,15 @@ class _HomePageState extends State<HomePage> {
                         Icon(
                           Icons.shield_outlined,
                           color: primaryColor,
-                          size: 13,
+                          size: 17,
                         ),
-                        const SizedBox(width: 7),
+                        const SizedBox(width: 8),
                         const Expanded(
                           child: Text(
-                            "Screening support only: AI predictions are "
-                            "preliminary and not a medical diagnosis.",
+                            'Screening support only: AI predictions are '
+                            'preliminary and not a medical diagnosis.',
                             style: TextStyle(
-                              fontSize: 8,
+                              fontSize: 12,
                               color: Colors.black87,
                               height: 1.4,
                             ),
@@ -606,10 +581,10 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 11),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: primaryColor,
                       borderRadius: BorderRadius.circular(15),
@@ -618,36 +593,36 @@ class _HomePageState extends State<HomePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Check a skin spot",
+                          'Check a skin spot',
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 6),
                         const Text(
-                          "Capture or upload a clear photo for "
-                          "EfficientNet triage and Grad-CAM visual insights.",
+                          'Capture or upload a clear photo for '
+                          'EfficientNet triage and Grad-CAM visual insights.',
                           style: TextStyle(
-                            fontSize: 8,
+                            fontSize: 12,
                             color: Colors.white,
                             height: 1.5,
                           ),
                         ),
-                        const SizedBox(height: 9),
+                        const SizedBox(height: 11),
                         SizedBox(
-                          height: 29,
+                          height: 36,
                           child: ElevatedButton.icon(
                             onPressed: () => selectTab(1),
                             icon: const Icon(
                               Icons.camera_alt_outlined,
-                              size: 13,
+                              size: 16,
                             ),
                             label: const Text(
-                              "Start Skin Scan",
+                              'Start Skin Scan',
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 12.5,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -656,7 +631,7 @@ class _HomePageState extends State<HomePage> {
                               foregroundColor: primaryColor,
                               elevation: 0,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
+                                horizontal: 14,
                               ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(20),
@@ -667,36 +642,39 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   sectionTitle(
-                    "Recent assessment",
-                    action: "See all",
+                    'Recent assessment',
+                    action: 'See all',
                     onActionTap: () => selectTab(2),
                   ),
-                  const SizedBox(height: 6),
-                  if (isLoading)
+                  const SizedBox(height: 7),
+                  if (home.isLoading)
                     const Center(
                       child: Padding(
-                        padding: EdgeInsets.all(16),
+                        padding: EdgeInsets.all(18),
                         child: SizedBox(
-                          height: 20,
-                          width: 20,
+                          height: 22,
+                          width: 22,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       ),
                     )
                   else
-                    _buildRecentAssessmentCard(),
-                  const SizedBox(height: 10),
-                  sectionTitle("Quick access"),
-                  const SizedBox(height: 6),
+                    _buildRecentAssessmentCard(
+                      home.recentAssessment,
+                      session.isLoggedIn,
+                    ),
+                  const SizedBox(height: 12),
+                  sectionTitle('Quick access'),
+                  const SizedBox(height: 7),
                   Row(
                     children: [
                       Expanded(
                         child: quickAccessCard(
                           Icons.local_hospital_outlined,
-                          "Find Doctors",
-                          "Nearby clinics & booking",
+                          'Find Doctors',
+                          'Nearby clinics & booking',
                           const Color(0xFFF2E7EB),
                           () {
                             Navigator.push(
@@ -712,17 +690,17 @@ class _HomePageState extends State<HomePage> {
                       Expanded(
                         child: quickAccessCard(
                           Icons.menu_book_outlined,
-                          "ABCDE Guide",
-                          "Mole warning signs",
+                          'ABCDE Guide',
+                          'Mole warning signs',
                           const Color(0xFFFBEBD9),
                           () => selectTab(3),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  sectionTitle("Skin health tip"),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 12),
+                  sectionTitle('Skin health tip'),
+                  const SizedBox(height: 7),
                   Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
@@ -779,28 +757,40 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.all(9),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tipTitle,
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
+                          padding: const EdgeInsets.all(11),
+                          child: tipTitle.isEmpty && home.errorMessage != null
+                              ? Text(
+                                  home.errorMessage!,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                )
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      tipTitle.isNotEmpty
+                                          ? tipTitle
+                                          : 'Loading daily tip...',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if (tipDescription.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        tipDescription,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.black54,
+                                          height: 1.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                tipDescription,
-                                style: const TextStyle(
-                                  fontSize: 8,
-                                  color: Colors.black54,
-                                  height: 1.5,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                       ],
                     ),
@@ -829,7 +819,7 @@ class _HomePageState extends State<HomePage> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.all(9),
+        padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(10),
@@ -839,23 +829,23 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              height: 25,
-              width: 25,
+              height: 30,
+              width: 30,
               decoration: BoxDecoration(
                 color: iconBackground,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(7),
               ),
-              child: Icon(icon, size: 15, color: const Color(0xFF451329)),
+              child: Icon(icon, size: 17, color: const Color(0xFF451329)),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 8),
             Text(
               title,
-              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 3),
             Text(
               subtitle,
-              style: const TextStyle(fontSize: 7, color: Colors.black54),
+              style: const TextStyle(fontSize: 11.5, color: Colors.black54),
             ),
           ],
         ),

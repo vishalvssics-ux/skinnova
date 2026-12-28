@@ -40,7 +40,7 @@ class WelcomeScreen extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(fontSize: 10, color: Colors.black87),
+              style: const TextStyle(fontSize: 13, color: Colors.black87),
             ),
           ),
         ],
@@ -75,14 +75,14 @@ class WelcomeScreen extends StatelessWidget {
                   const SizedBox(width: 7),
                   const Text(
                     "Skinova",
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
                   ),
                   const Spacer(),
                   GestureDetector(
                     onTap: () => openHome(context),
                     child: const Text(
                       "Explore app",
-                      style: TextStyle(fontSize: 9, color: Colors.black87),
+                      style: TextStyle(fontSize: 12.5, color: Colors.black87),
                     ),
                   ),
                 ],
@@ -117,9 +117,9 @@ class WelcomeScreen extends StatelessWidget {
                 child: Text(
                   "Early skin checks,\nmade calm and clear",
                   style: TextStyle(
-                    fontSize: 19,
+                    fontSize: 21,
                     fontWeight: FontWeight.bold,
-                    height: 1.2,
+                    height: 1.25,
                     color: Colors.black87,
                   ),
                 ),
@@ -130,7 +130,7 @@ class WelcomeScreen extends StatelessWidget {
                 "checks, visual Grad-CAM insights, and nearby "
                 "dermatologist referrals.",
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: 13,
                   color: Colors.black54,
                   height: 1.45,
                 ),
@@ -182,14 +182,14 @@ class WelcomeScreen extends StatelessWidget {
                   ),
                   child: const Text(
                     "Create Account",
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
               const SizedBox(height: 7),
               SizedBox(
                 width: double.infinity,
-                height: 39,
+                height: 43,
                 child: OutlinedButton(
                   onPressed: () => openLogin(context),
                   style: OutlinedButton.styleFrom(
@@ -202,7 +202,7 @@ class WelcomeScreen extends StatelessWidget {
                   ),
                   child: const Text(
                     "Sign In",
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
@@ -210,7 +210,7 @@ class WelcomeScreen extends StatelessWidget {
               const Text(
                 "Preliminary AI screening support only · Not a medical diagnosis",
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 8, color: Colors.black54),
+                style: TextStyle(fontSize: 11.5, color: Colors.black54),
               ),
             ],
           ),

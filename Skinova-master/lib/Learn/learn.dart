@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_skinova_/navigation/main_navigation.dart';
-import 'package:flutter_skinova_/services/api_service.dart';
+import 'package:flutter_skinova_/providers/education_provider.dart';
+import 'package:provider/provider.dart';
 
 class Learn extends StatefulWidget {
   final bool showBottomNav;
@@ -15,159 +16,56 @@ class _LearnState extends State<Learn> {
   final Color primaryColor = const Color(0xFF451329);
   final Color backgroundColor = const Color(0xFFFAF7F8);
 
-  List<Map<String, dynamic>> abcdeGuide = [
-    {
-      "letter": "A",
-      "title": "Asymmetry",
-      "description": "One half of the spot does not match the other half.",
-    },
-    {
-      "letter": "B",
-      "title": "Border",
-      "description":
-          "Edges are irregular, scalloped, notched, or poorly defined.",
-    },
-    {
-      "letter": "C",
-      "title": "Color",
-      "description":
-          "Multiple shades of brown, tan, black, red, white, or blue.",
-    },
-    {
-      "letter": "D",
-      "title": "Diameter",
-      "description":
-          "Larger than 6 mm across, though melanomas can be smaller.",
-    },
-    {
-      "letter": "E",
-      "title": "Evolving",
-      "description":
-          "Changing in size, shape, color, or starting to itch or bleed.",
-    },
-  ];
-
-  String sunTitle = "Broad-spectrum SPF 30+ daily";
-  String sunDescription =
-      "Wear UV-protective clothing, seek shade between 10 AM and 4 PM, and avoid indoor tanning beds.";
-
-  List<Map<String, dynamic>> conditions = [
-    {
-      "title": "Common skin conditions",
-      "subtitle": "Benign nevi, keratosis, and warning signs",
-      "details": [
-        "Benign nevi: Common moles that are usually harmless.",
-        "Keratosis: Skin growths that may appear rough, thickened, or scaly.",
-        "Warning signs: Changes in size, shape, color, itching, or bleeding should be evaluated by a dermatologist.",
-        "A healthcare professional should assess any suspicious or changing skin lesion.",
-      ],
-    },
-  ];
-
-  List<Map<String, dynamic>> faqs = [
-    {
-      "title": "Frequently asked questions",
-      "subtitle": "How EfficientNet & Grad-CAM work",
-      "details": [
-        "What is EfficientNet? It is a deep learning image classification architecture that can be used to analyse skin lesion images.",
-        "What is Grad-CAM? It is a visualization technique that highlights image regions that influence a model's prediction.",
-        "Can Skinova diagnose skin cancer? No. Skinova provides preliminary screening support and does not replace professional medical diagnosis.",
-        "Should I consult a dermatologist? Consult a healthcare professional if you notice a suspicious or changing skin lesion.",
-      ],
-    },
-  ];
-
   @override
   void initState() {
     super.initState();
-    _loadEducation();
-  }
-
-  Future<void> _loadEducation() async {
-    try {
-      final res = await ApiService.getEducation();
-      final edu = res['education'];
-      if (!mounted || edu is! Map) return;
-
-      setState(() {
-        if (edu['abcdeGuide'] is List && (edu['abcdeGuide'] as List).isNotEmpty) {
-          abcdeGuide = (edu['abcdeGuide'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-        if (edu['sunProtection'] is List &&
-            (edu['sunProtection'] as List).isNotEmpty) {
-          final list = (edu['sunProtection'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-          final cardItem = list.length > 1 ? list[1] : list.first;
-          sunTitle = (cardItem['title'] ?? sunTitle).toString();
-          sunDescription =
-              (cardItem['description'] ?? sunDescription).toString();
-        }
-        if (edu['conditions'] is List &&
-            (edu['conditions'] as List).isNotEmpty) {
-          conditions = (edu['conditions'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-        if (edu['faqs'] is List && (edu['faqs'] as List).isNotEmpty) {
-          faqs = (edu['faqs'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-      });
-    } catch (_) {
-      // Built-in fallback content remains visible if offline
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<EducationProvider>().loadEducation();
+    });
   }
 
   Widget abcdeItem(Map<String, dynamic> item) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            height: 21,
-            width: 21,
+            height: 26,
+            width: 26,
             decoration: BoxDecoration(
               color: primaryColor,
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
             child: Text(
-              (item["letter"] ?? '').toString(),
+              (item['letter'] ?? '').toString(),
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 10,
+                fontSize: 13,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ),
-          const SizedBox(width: 9),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  (item["title"] ?? '').toString(),
+                  (item['title'] ?? '').toString(),
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
-                  (item["description"] ?? '').toString(),
+                  (item['description'] ?? '').toString(),
                   style: const TextStyle(
-                    fontSize: 8,
+                    fontSize: 12,
                     color: Colors.black54,
-                    height: 1.4,
+                    height: 1.45,
                   ),
                 ),
               ],
@@ -178,7 +76,7 @@ class _LearnState extends State<Learn> {
     );
   }
 
-  Widget sunProtectionCard() {
+  Widget sunProtectionCard(String sunTitle, String sunDescription) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -196,8 +94,8 @@ class _LearnState extends State<Learn> {
             decoration: const BoxDecoration(color: Color(0xFFF5ECDD)),
             child: Stack(
               alignment: Alignment.center,
-              children: [
-                const Positioned(
+              children: const [
+                Positioned(
                   top: 12,
                   right: 38,
                   child: Icon(
@@ -206,7 +104,7 @@ class _LearnState extends State<Learn> {
                     size: 30,
                   ),
                 ),
-                const Row(
+                Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -235,14 +133,14 @@ class _LearnState extends State<Learn> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   sunTitle,
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -250,7 +148,7 @@ class _LearnState extends State<Learn> {
                 Text(
                   sunDescription,
                   style: const TextStyle(
-                    fontSize: 8,
+                    fontSize: 12,
                     color: Colors.black54,
                     height: 1.5,
                   ),
@@ -269,7 +167,7 @@ class _LearnState extends State<Learn> {
     required List<String> details,
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -278,20 +176,20 @@ class _LearnState extends State<Learn> {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
-          childrenPadding: const EdgeInsets.fromLTRB(11, 0, 11, 12),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           iconColor: primaryColor,
           collapsedIconColor: primaryColor,
-          trailing: const Icon(Icons.arrow_forward_ios, size: 12),
+          trailing: const Icon(Icons.arrow_forward_ios, size: 14),
           title: Text(
             title,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
           ),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 3),
             child: Text(
               subtitle,
-              style: const TextStyle(fontSize: 8, color: Colors.black54),
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
             ),
           ),
           children: [
@@ -301,13 +199,16 @@ class _LearnState extends State<Learn> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.circle, size: 5, color: primaryColor),
-                    const SizedBox(width: 7),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Icon(Icons.circle, size: 6, color: primaryColor),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         detail,
                         style: const TextStyle(
-                          fontSize: 9,
+                          fontSize: 12.5,
                           color: Colors.black54,
                           height: 1.5,
                         ),
@@ -325,91 +226,154 @@ class _LearnState extends State<Learn> {
 
   @override
   Widget build(BuildContext context) {
+    final edu = context.watch<EducationProvider>();
+
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
         child: RefreshIndicator(
           color: primaryColor,
-          onRefresh: _loadEducation,
+          onRefresh: () => context.read<EducationProvider>().loadEducation(),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    "Skin Education",
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    'Skin Education',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 3),
                   const Text(
-                    "ABCDE mole guide, warning signs, and sun care",
-                    style: TextStyle(fontSize: 8, color: Colors.black54),
+                    'ABCDE mole guide, warning signs, and sun care',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
                   ),
-                  const Divider(height: 16, color: Color(0xFFEAE3E5)),
-                  const Text(
-                    "ABCDE mole-checking guide",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 7),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(color: const Color(0xFFE5DDDF)),
-                    ),
-                    child: Column(
-                      children: [
-                        for (int i = 0; i < abcdeGuide.length; i++) ...[
-                          abcdeItem(abcdeGuide[i]),
-                          if (i != abcdeGuide.length - 1)
-                            const Divider(height: 1, color: Color(0xFFEAE3E5)),
+                  const Divider(height: 18, color: Color(0xFFEAE3E5)),
+                  if (edu.isLoading && edu.abcdeGuide.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 80),
+                      child: Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else if (edu.errorMessage != null && edu.abcdeGuide.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE5DDDF)),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            edu.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ElevatedButton(
+                            onPressed: () =>
+                                context.read<EducationProvider>().loadEducation(),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primaryColor,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: const Text(
+                              'Retry',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
                         ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 13),
-                  const Text(
-                    "Sun protection & skin care",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 7),
-                  sunProtectionCard(),
-                  const SizedBox(height: 13),
-                  const Text(
-                    "Conditions & FAQs",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 7),
-                  ...conditions.map(
-                    (c) => informationCard(
-                      title: (c['title'] ?? 'Common skin conditions').toString(),
-                      subtitle: (c['subtitle'] ?? '').toString(),
-                      details: (c['details'] is List)
-                          ? (c['details'] as List)
-                              .map((d) => d.toString())
-                              .toList()
-                          : const [],
-                    ),
-                  ),
-                  ...faqs.map(
-                    (f) => informationCard(
-                      title:
-                          (f['title'] ?? 'Frequently asked questions').toString(),
-                      subtitle: (f['subtitle'] ?? '').toString(),
-                      details: (f['details'] is List)
-                          ? (f['details'] as List)
-                              .map((d) => d.toString())
-                              .toList()
-                          : const [],
-                    ),
-                  ),
+                      ),
+                    )
+                  else ...[
+                    if (edu.abcdeGuide.isNotEmpty) ...[
+                      const Text(
+                        'ABCDE mole-checking guide',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(color: const Color(0xFFE5DDDF)),
+                        ),
+                        child: Column(
+                          children: [
+                            for (int i = 0; i < edu.abcdeGuide.length; i++) ...[
+                              abcdeItem(edu.abcdeGuide[i]),
+                              if (i != edu.abcdeGuide.length - 1)
+                                const Divider(
+                                  height: 1,
+                                  color: Color(0xFFEAE3E5),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 15),
+                    ],
+                    if (edu.sunTitle.isNotEmpty) ...[
+                      const Text(
+                        'Sun protection & skin care',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      sunProtectionCard(edu.sunTitle, edu.sunDescription),
+                      const SizedBox(height: 15),
+                    ],
+                    if (edu.conditions.isNotEmpty || edu.faqs.isNotEmpty) ...[
+                      const Text(
+                        'Conditions & FAQs',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...edu.conditions.map(
+                        (c) => informationCard(
+                          title: (c['title'] ?? '').toString(),
+                          subtitle: (c['subtitle'] ?? '').toString(),
+                          details: (c['details'] is List)
+                              ? (c['details'] as List)
+                                  .map((d) => d.toString())
+                                  .toList()
+                              : const [],
+                        ),
+                      ),
+                      ...edu.faqs.map(
+                        (f) => informationCard(
+                          title: (f['title'] ?? '').toString(),
+                          subtitle: (f['subtitle'] ?? '').toString(),
+                          details: (f['details'] is List)
+                              ? (f['details'] as List)
+                                  .map((d) => d.toString())
+                                  .toList()
+                              : const [],
+                        ),
+                      ),
+                    ],
+                  ],
                   const SizedBox(height: 12),
                 ],
               ),
